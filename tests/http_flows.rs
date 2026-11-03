@@ -1,0 +1,1063 @@
+//! End-to-end HTTP tests across Sesh screens, privacy boundaries, and failure paths.
+
+use axum::http::{StatusCode, header};
+
+use cs437_saab_hack::config::RunMode;
+use cs437_saab_hack::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
+use cs437_saab_hack::http::AuthSession;
+
+/// Shared test helpers; inside a test-only module so they may use `expect`.
+#[cfg(test)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "rustc's unreachable_pub requires pub(crate) in a test crate, which this nursery lint rejects"
+)]
+mod support {
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, Response, StatusCode, header};
+    use tower::ServiceExt as _;
+
+    use std::collections::HashMap;
+
+    use cs437_saab_hack::config::{GoogleConfig, RunMode};
+    use cs437_saab_hack::domain::{SeshId, Timestamp};
+    use cs437_saab_hack::http::AuthSession;
+    use cs437_saab_hack::{AppConfig, AppState, build_router};
+
+    /// The OAuth client the fake Google issues tokens for.
+    pub(crate) const CLIENT_ID: &str = "client-1.apps.googleusercontent.com";
+
+    pub(crate) struct TestApp {
+        pub(crate) router: Router,
+        pub(crate) state: AppState,
+        pub(crate) secret: [u8; 32],
+    }
+
+    pub(crate) fn test_app(mode: RunMode) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.mode = mode;
+        app_from(config)
+    }
+
+    /// A development app whose Google sign-in talks to the stand-in at `google`.
+    pub(crate) fn test_app_with_google(google: &str) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.google = Some(
+            GoogleConfig::new(CLIENT_ID, "test-client-secret", "http://localhost")
+                .with_endpoints(&format!("{google}/authorize"), &format!("{google}/token")),
+        );
+        app_from(config)
+    }
+
+    fn app_from(config: AppConfig) -> TestApp {
+        let secret = config.hmac_secret;
+        let state = AppState::new(config);
+        TestApp {
+            router: build_router(state.clone()),
+            state,
+            secret,
+        }
+    }
+
+    impl TestApp {
+        pub(crate) fn cookie(&self, email: &str, name: &str) -> String {
+            AuthSession::from_iitgn_signin(email, name, &self.secret)
+                .expect("test accounts are valid")
+                .to_set_cookie_header(&self.secret, Timestamp::now(), RunMode::Development)
+        }
+
+        pub(crate) async fn post(
+            &self,
+            uri: &str,
+            cookie: Option<&str>,
+            body: &str,
+        ) -> Response<Body> {
+            let mut builder = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+            if let Some(value) = cookie {
+                builder = builder.header(header::COOKIE, value);
+            }
+            let request = builder
+                .body(Body::from(body.to_owned()))
+                .expect("request builds");
+            self.router
+                .clone()
+                .oneshot(request)
+                .await
+                .expect("router responds")
+        }
+
+        pub(crate) async fn get(&self, uri: &str, cookie: Option<&str>) -> Response<Body> {
+            let mut builder = Request::builder().method("GET").uri(uri);
+            if let Some(value) = cookie {
+                builder = builder.header(header::COOKIE, value);
+            }
+            let request = builder.body(Body::empty()).expect("request builds");
+            self.router
+                .clone()
+                .oneshot(request)
+                .await
+                .expect("router responds")
+        }
+
+        /// Posts a live sesh ending about two hours later and returns its id.
+        pub(crate) async fn post_live_sesh(
+            &self,
+            cookie: &str,
+            description: &str,
+            seats: u8,
+        ) -> SeshId {
+            let body = format!(
+                "description={description}&place=AB+7%2F103&finder_note=back+row+blue+shirt&start_mode=now&until=120&seats={seats}"
+            );
+            let response = self.post("/post", Some(cookie), &body).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::SEE_OTHER,
+                "posting a valid sesh redirects to the host view"
+            );
+            let id: u64 = location(&response)
+                .trim_start_matches("/sesh/")
+                .trim_end_matches("/host")
+                .parse()
+                .expect("redirect names the new sesh");
+            SeshId::new(id)
+        }
+    }
+
+    pub(crate) fn location(response: &Response<Body>) -> String {
+        response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The `name=value` part of the cookie a response sets, ready to send back.
+    pub(crate) fn set_cookie(response: &Response<Body>, name: &str) -> String {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .find(|value| value.starts_with(&format!("{name}=")))
+            .and_then(|value| value.split(';').next())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Reads one query parameter from a URL, still percent-encoded.
+    pub(crate) fn query_param(url: &str, name: &str) -> String {
+        url.split(['?', '&'])
+            .find_map(|part| part.strip_prefix(&format!("{name}=")))
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Percent-encodes everything but unreserved characters.
+    pub(crate) fn encode(value: &str) -> String {
+        use std::fmt::Write as _;
+
+        let mut out = String::new();
+        for byte in value.bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                out.push(char::from(byte));
+            } else {
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+        out
+    }
+
+    /// Starts a stand-in for Google's token endpoint and returns its base URL. The code
+    /// it is given reads `<email>|<nonce>`, so each test decides what Google "says".
+    pub(crate) async fn fake_google() -> String {
+        let app = Router::new().route("/token", axum::routing::post(fake_token));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a local port is free");
+        let address = listener.local_addr().expect("the listener has an address");
+        tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("fake google serves");
+        });
+        format!("http://{address}")
+    }
+
+    async fn fake_token(
+        axum::Form(form): axum::Form<HashMap<String, String>>,
+    ) -> axum::Json<serde_json::Value> {
+        let code = form.get("code").cloned().unwrap_or_default();
+        let (email, nonce) = code.split_once('|').unwrap_or_default();
+        let domain = email
+            .split_once('@')
+            .map(|(_, domain)| domain)
+            .unwrap_or_default();
+        let claims = serde_json::json!({
+            "iss": "https://accounts.google.com",
+            "aud": CLIENT_ID,
+            "sub": format!("google-{email}"),
+            "exp": Timestamp::now().plus_secs(600).as_secs(),
+            "email": email,
+            "email_verified": true,
+            "hd": domain,
+            "given_name": "Asha",
+            "nonce": nonce,
+        });
+        let token = format!(
+            "{}.{}.signature",
+            encode_base64_url(br#"{"alg":"RS256"}"#),
+            encode_base64_url(claims.to_string().as_bytes())
+        );
+        axum::Json(serde_json::json!({ "id_token": token }))
+    }
+
+    fn encode_base64_url(bytes: &[u8]) -> String {
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        let mut buffer = 0_u32;
+        let mut bits = 0_u32;
+        for &byte in bytes {
+            buffer = (buffer << 8_u32) | u32::from(byte);
+            bits = bits.saturating_add(8);
+            while bits >= 6 {
+                bits = bits.saturating_sub(6);
+                let index = usize::try_from((buffer >> bits) & 0x3f).expect("six bits fit");
+                out.push(char::from(*ALPHABET.get(index).expect("index below 64")));
+            }
+        }
+        if bits > 0 {
+            let index = usize::try_from((buffer << 6_u32.saturating_sub(bits)) & 0x3f)
+                .expect("six bits fit");
+            out.push(char::from(*ALPHABET.get(index).expect("index below 64")));
+        }
+        out
+    }
+
+    pub(crate) async fn body_text(response: Response<Body>) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), 0x0010_0000)
+            .await
+            .expect("body reads");
+        String::from_utf8(bytes.to_vec()).expect("body is utf-8")
+    }
+}
+
+#[tokio::test]
+async fn dev_sign_in_rejects_other_domains_and_never_stores_the_email() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+
+    // Act
+    let rejected = app
+        .post(
+            "/auth/dev",
+            None,
+            "email=stranger%40gmail.com&first_name=Alice",
+        )
+        .await;
+    let accepted = app
+        .post(
+            "/auth/dev",
+            None,
+            "email=devansh.l%40iitgn.ac.in&first_name=Devansh",
+        )
+        .await;
+
+    // Assert
+    assert_eq!(
+        rejected.status(),
+        StatusCode::FORBIDDEN,
+        "non-IITGN accounts are refused"
+    );
+    assert!(
+        support::body_text(rejected).await.contains("@iitgn.ac.in"),
+        "the refusal says which accounts are allowed"
+    );
+    assert_eq!(
+        accepted.status(),
+        StatusCode::SEE_OTHER,
+        "an IITGN account signs in"
+    );
+    let cookie = accepted
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .expect("a session cookie is set");
+    assert!(
+        !cookie.contains("devansh.l") && !cookie.contains("iitgn.ac.in"),
+        "the session cookie never contains the email address"
+    );
+}
+
+#[tokio::test]
+async fn dev_sign_in_does_not_exist_in_production() {
+    // Arrange
+    let app = support::test_app(RunMode::Production);
+
+    // Act
+    let attempt = app
+        .post(
+            "/auth/dev",
+            None,
+            "email=anyone%40iitgn.ac.in&first_name=Mallory",
+        )
+        .await;
+    let signin_page = support::body_text(app.get("/signin", None).await).await;
+
+    // Assert
+    assert_eq!(
+        attempt.status(),
+        StatusCode::NOT_FOUND,
+        "nobody can sign in as anyone by typing an email in production"
+    );
+    assert!(
+        attempt.headers().get(header::SET_COOKIE).is_none(),
+        "no session is issued"
+    );
+    assert!(
+        !signin_page.contains("name=\"email\""),
+        "the production sign-in screen has no email form"
+    );
+}
+
+#[tokio::test]
+async fn sessions_are_secure_in_production_and_expire_after_a_week() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let session = AuthSession::from_iitgn_signin("host@iitgn.ac.in", "Kabir", &app.secret)
+        .expect("valid account");
+    let eight_days_ago = Timestamp::now().minus_secs(691_200);
+
+    // Act
+    let production_cookie =
+        session.to_set_cookie_header(&app.secret, Timestamp::now(), RunMode::Production);
+    let stale_cookie =
+        session.to_set_cookie_header(&app.secret, eight_days_ago, RunMode::Development);
+    let stale_visit = app.get("/", Some(&stale_cookie)).await;
+
+    // Assert
+    assert!(
+        production_cookie.contains("Secure") && production_cookie.contains("HttpOnly"),
+        "production cookies are HTTPS-only and hidden from scripts"
+    );
+    assert_eq!(
+        support::location(&stale_visit),
+        "/signin",
+        "the server rejects a session older than 7 days even if the browser kept it"
+    );
+}
+
+#[tokio::test]
+async fn shared_link_opens_the_sesh_right_after_sign_in() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let sesh_id = app.post_live_sesh(&host, "Compiler+study", 3).await;
+    let link = format!("/sesh/{sesh_id}");
+
+    // Act
+    let signed_out = app.get(&link, None).await;
+    let first_sign_in = app
+        .post(
+            "/auth/dev",
+            None,
+            &format!("email=friend%40iitgn.ac.in&first_name=Zoya&next={link}"),
+        )
+        .await;
+    let returning = app
+        .post(
+            "/auth/dev",
+            Some("sesh_welcomed=1"),
+            &format!("email=friend%40iitgn.ac.in&first_name=Zoya&next={link}"),
+        )
+        .await;
+    let off_site = app
+        .post(
+            "/auth/dev",
+            Some("sesh_welcomed=1"),
+            "email=friend%40iitgn.ac.in&first_name=Zoya&next=https%3A%2F%2Fevil.example",
+        )
+        .await;
+
+    // Assert
+    assert_eq!(
+        support::location(&signed_out),
+        format!("/signin?next={link}"),
+        "a signed-out visitor goes to sign in, not to a dead end"
+    );
+    assert_eq!(
+        support::location(&first_sign_in),
+        format!("/welcome?next={link}"),
+        "first sign-in shows how Sesh works, then continues to the link"
+    );
+    assert_eq!(
+        support::location(&returning),
+        link,
+        "returning people go straight there"
+    );
+    assert_eq!(
+        support::location(&off_site),
+        "/",
+        "sign-in never redirects to another website"
+    );
+}
+
+#[tokio::test]
+async fn public_board_hides_names_and_how_to_find_the_host() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let bystander = app.cookie("bystander@iitgn.ac.in", "Zoya");
+    let sesh_id = app
+        .post_live_sesh(&host, "Systems+programming+hack", 2)
+        .await;
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&bystander)).await).await;
+    let host_view = app
+        .get(&format!("/sesh/{sesh_id}/host"), Some(&bystander))
+        .await;
+
+    // Assert
+    assert!(
+        board.contains("Systems programming hack") && board.contains("AB 7/103"),
+        "the board shows what and where"
+    );
+    assert!(
+        !board.contains("Kabir") && !board.contains("back row blue shirt"),
+        "the board never shows the host's name or how to find them"
+    );
+    assert_eq!(
+        support::location(&host_view),
+        format!("/sesh/{sesh_id}"),
+        "someone else opening the host view lands on the sesh page instead"
+    );
+}
+
+#[tokio::test]
+async fn join_code_arrival_and_early_end_lifecycle_succeeds() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let bystander = app.cookie("bystander@iitgn.ac.in", "Zoya");
+    let sesh_id = app.post_live_sesh(&host, "Compiler+study", 2).await;
+
+    // Act and assert: join
+    let join_response = app
+        .post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=10")
+        .await;
+    assert_eq!(
+        support::location(&join_response),
+        format!("/sesh/{sesh_id}/on-the-way"),
+        "joining leads to the on-the-way screen"
+    );
+    let on_way = support::body_text(
+        app.get(&format!("/sesh/{sesh_id}/on-the-way"), Some(&joiner))
+            .await,
+    )
+    .await;
+    assert!(
+        on_way.contains("Kabir") && on_way.contains("back row blue shirt"),
+        "a seat holder sees the host's first name and how to find them"
+    );
+    let host_view =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}/host"), Some(&host)).await).await;
+    assert!(
+        host_view.contains("Meera") && host_view.contains("10 min"),
+        "the host sees who is coming and when"
+    );
+
+    // Act and assert: arrive with the current code
+    let now = Timestamp::now();
+    let code = app
+        .state
+        .with_board(|board| {
+            board
+                .get_sesh(sesh_id)?
+                .arrival_code_for_seat(SeatId::new(1), &app.secret, now)
+        })
+        .expect("lock ok")
+        .expect("code exists");
+    let arrived = app
+        .post(
+            &format!("/sesh/{sesh_id}/arrive"),
+            Some(&joiner),
+            &format!("code={code}"),
+        )
+        .await;
+    assert_eq!(
+        support::location(&arrived),
+        format!("/sesh/{sesh_id}/in-sesh"),
+        "the right code confirms arrival"
+    );
+    let timer = support::body_text(
+        app.get(&format!("/sesh/{sesh_id}/in-sesh"), Some(&joiner))
+            .await,
+    )
+    .await;
+    assert!(
+        timer.contains("Put your phone away") && timer.contains("Leave"),
+        "the in-sesh screen shows only the timer, the reminder, and Leave"
+    );
+
+    // Act and assert: the host ends it and it disappears
+    let ended = app
+        .post(&format!("/sesh/{sesh_id}/end"), Some(&host), "")
+        .await;
+    assert_eq!(
+        support::location(&ended),
+        "/",
+        "ending returns the host to the board"
+    );
+    let stale = app.get(&format!("/sesh/{sesh_id}"), Some(&bystander)).await;
+    assert_eq!(
+        support::location(&stale),
+        "/",
+        "an ended sesh is gone; its link leads back to the board"
+    );
+    let board = support::body_text(app.get("/", Some(&bystander)).await).await;
+    assert!(
+        !board.contains("Compiler study"),
+        "the ended sesh is no longer listed"
+    );
+}
+
+#[tokio::test]
+async fn failed_join_of_a_full_sesh_keeps_the_existing_seat_and_explains_why() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let open_host = app.cookie("open@iitgn.ac.in", "Ishaan");
+    let full_host = app.cookie("full@iitgn.ac.in", "Tara");
+    let filler = app.cookie("filler@iitgn.ac.in", "Neel");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let open = app.post_live_sesh(&open_host, "Open+sesh", 3).await;
+    let full = app.post_live_sesh(&full_host, "Full+sesh", 1).await;
+    drop(
+        app.post(&format!("/sesh/{full}/join"), Some(&filler), "eta=5")
+            .await,
+    );
+    drop(
+        app.post(&format!("/sesh/{open}/join"), Some(&joiner), "eta=5")
+            .await,
+    );
+
+    // Act
+    let attempt = app
+        .post(&format!("/sesh/{full}/join"), Some(&joiner), "eta=5")
+        .await;
+    let explained =
+        support::body_text(app.get(&format!("/sesh/{full}"), Some(&joiner)).await).await;
+    let still_held = app.get(&format!("/sesh/{open}"), Some(&joiner)).await;
+
+    // Assert
+    assert_eq!(
+        support::location(&attempt),
+        format!("/sesh/{full}"),
+        "a refused join returns to the sesh page"
+    );
+    assert!(
+        explained.contains("hold a seat") && explained.contains("full"),
+        "the page explains why the join failed"
+    );
+    assert_eq!(
+        support::location(&still_held),
+        format!("/sesh/{open}/on-the-way"),
+        "the seat already held is untouched"
+    );
+}
+
+#[tokio::test]
+async fn five_wrong_codes_lock_entry_even_for_the_right_code() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let sesh_id = app.post_live_sesh(&host, "Guessing+target", 2).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=5")
+            .await,
+    );
+    let right = app
+        .state
+        .with_board(|board| {
+            board.get_sesh(sesh_id)?.arrival_code_for_seat(
+                SeatId::new(1),
+                &app.secret,
+                Timestamp::now(),
+            )
+        })
+        .expect("lock ok")
+        .expect("code exists");
+    let wrong = if right.get() == 100 { "101" } else { "100" };
+
+    // Act
+    for _ in 0..5_u8 {
+        drop(
+            app.post(
+                &format!("/sesh/{sesh_id}/arrive"),
+                Some(&joiner),
+                &format!("code={wrong}"),
+            )
+            .await,
+        );
+    }
+    let right_after = app
+        .post(
+            &format!("/sesh/{sesh_id}/arrive"),
+            Some(&joiner),
+            &format!("code={right}"),
+        )
+        .await;
+
+    // Assert
+    assert_eq!(
+        support::location(&right_after),
+        format!("/sesh/{sesh_id}/on-the-way"),
+        "code entry stays locked, so nobody can guess their way in"
+    );
+}
+
+#[tokio::test]
+async fn early_check_in_is_refused_with_a_reason() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let start = Timestamp::now().plus_mins(180).format_ist_datetime_local();
+    let body = format!(
+        "description=Later+sesh&place=AB+1%2F101&start_mode=later&start_at={start}&until=60&seats=2"
+    );
+    let posted = app.post("/post", Some(&host), &body).await;
+    let checkin = support::location(&posted).replace("/host", "/checkin");
+
+    // Act
+    let attempt = app.post(&checkin, Some(&host), "place=AB+1%2F101").await;
+    let page = support::body_text(app.get(&checkin, Some(&host)).await).await;
+
+    // Assert
+    assert_eq!(
+        support::location(&attempt),
+        checkin,
+        "the host stays on the check-in screen"
+    );
+    assert!(
+        page.contains("Check-in opens at"),
+        "the screen says when check-in opens"
+    );
+    let still_upcoming = app
+        .state
+        .with_board(|board| board.get_sesh(SeshId::new(1)).map(Sesh::is_scheduled))
+        .expect("lock ok");
+    assert_eq!(
+        still_upcoming,
+        Some(true),
+        "the sesh does not go live hours early"
+    );
+}
+
+#[tokio::test]
+async fn ended_sesh_leaves_no_names_on_the_hosts_board() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let sesh_id = app.post_live_sesh(&host, "Short+sesh", 2).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=5")
+            .await,
+    );
+
+    // Act
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/end"), Some(&host), "")
+            .await,
+    );
+    let host_board = support::body_text(app.get("/", Some(&host)).await).await;
+
+    // Assert
+    assert!(
+        !host_board.contains("Meera"),
+        "after a sesh ends, nothing names the people who joined it"
+    );
+}
+
+#[tokio::test]
+async fn google_sign_in_admits_iitgn_accounts_and_turns_others_away() {
+    // Arrange
+    let google = support::fake_google().await;
+    let app = support::test_app_with_google(&google);
+    let started = app.get("/auth/google?next=%2Fsesh%2F1", None).await;
+    let flow = support::set_cookie(&started, "sesh_google");
+    let authorize = support::location(&started);
+    let state = support::query_param(&authorize, "state");
+    let nonce = support::query_param(&authorize, "nonce");
+    let callback = |email: &str, sent_state: &str| {
+        format!(
+            "/auth/google/callback?code={}&state={sent_state}",
+            support::encode(&format!("{email}|{nonce}"))
+        )
+    };
+
+    // Act
+    let admitted = app
+        .get(&callback("asha.r@iitgn.ac.in", &state), Some(&flow))
+        .await;
+    let outsider = app
+        .get(&callback("asha@gmail.com", &state), Some(&flow))
+        .await;
+    let forged = app
+        .get(&callback("asha.r@iitgn.ac.in", "forged"), Some(&flow))
+        .await;
+    let session = support::set_cookie(&admitted, "sesh_session");
+    let board = app.get("/", Some(&session)).await;
+    let signin = support::body_text(app.get("/signin", None).await).await;
+
+    // Assert
+    assert!(
+        authorize.starts_with(&format!("{google}/authorize?"))
+            && authorize.contains("hd=iitgn.ac.in"),
+        "sign-in starts at Google with the account chooser limited to IITGN"
+    );
+    assert_eq!(
+        support::location(&admitted),
+        "/welcome?next=/sesh/1",
+        "a first sign-in explains Sesh once, then returns to the shared link"
+    );
+    assert_eq!(
+        board.status(),
+        StatusCode::OK,
+        "the session from Google opens the board"
+    );
+    assert_eq!(
+        outsider.status(),
+        StatusCode::FORBIDDEN,
+        "accounts outside IITGN are refused"
+    );
+    assert!(
+        support::body_text(outsider)
+            .await
+            .contains("Only @iitgn.ac.in accounts can sign in"),
+        "the refusal says which accounts are allowed"
+    );
+    assert_eq!(
+        forged.status(),
+        StatusCode::BAD_REQUEST,
+        "a callback that did not start here is refused"
+    );
+    assert!(
+        signin.contains("data-embedded-hint hidden"),
+        "the hint for in-app browsers, where Google refuses sign-in, is ready but hidden"
+    );
+}
+
+#[tokio::test]
+async fn pages_are_private_and_revalidated_while_assets_are_cached_for_good() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("student@iitgn.ac.in", "Riya");
+    let version = cs437_saab_hack::views::assets::version();
+
+    // Act
+    let page = app.get("/", Some(&user)).await;
+    let css = app.get(&format!("/assets/app.css?v={version}"), None).await;
+    let cache_control = |response: &axum::http::Response<axum::body::Body>| {
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+
+    // Assert
+    assert_eq!(
+        cache_control(&page),
+        "private, no-cache",
+        "personal pages stay out of shared caches but remain eligible for instant back and forward"
+    );
+    assert!(
+        cache_control(&css).contains("immutable"),
+        "this deploy's stylesheet never needs fetching twice"
+    );
+}
+
+#[tokio::test]
+async fn google_sign_in_is_hidden_until_configured() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+
+    // Act
+    let start = app.get("/auth/google", None).await;
+    let page = support::body_text(app.get("/signin", None).await).await;
+
+    // Assert
+    assert_eq!(
+        start.status(),
+        StatusCode::NOT_FOUND,
+        "without a client ID there is no Google flow to start"
+    );
+    assert!(
+        !page.contains("Continue with Google"),
+        "the sign-in page offers only what works"
+    );
+}
+
+#[tokio::test]
+async fn appearance_choice_is_remembered_and_rendered_on_first_paint() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("student@iitgn.ac.in", "Riya");
+
+    // Act
+    let dark = app.post("/you/theme", Some(&user), "theme=dark").await;
+    let theme = support::set_cookie(&dark, "sesh_theme");
+    let page = support::body_text(app.get("/", Some(&format!("{user}; {theme}"))).await).await;
+    let automatic = app.post("/you/theme", Some(&user), "theme=system").await;
+    let cleared = automatic
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+
+    // Assert
+    assert_eq!(theme, "sesh_theme=dark", "the choice is kept in a cookie");
+    assert!(
+        page.contains(r#"<html lang="en" data-theme="dark">"#),
+        "the server renders the chosen appearance, so pages never flash the other one"
+    );
+    assert!(
+        cleared.contains("Max-Age=0"),
+        "Automatic forgets the choice and follows the phone again"
+    );
+}
+
+#[tokio::test]
+async fn old_settings_address_opens_the_you_tab() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("student@iitgn.ac.in", "Riya");
+
+    // Act
+    let response = app.get("/settings", Some(&user)).await;
+
+    // Assert
+    assert_eq!(
+        support::location(&response),
+        "/you",
+        "saved links and home screen shortcuts still work"
+    );
+}
+
+#[tokio::test]
+async fn upcoming_sesh_can_be_added_to_a_calendar() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let guest = app.cookie("guest@iitgn.ac.in", "Zoya");
+    let start = Timestamp::now().plus_mins(120).format_ist_datetime_local();
+    let body = format!(
+        "description=Later%2C+with+commas&place=Library&start_mode=later&start_at={start}&until=60&seats=2"
+    );
+    drop(app.post("/post", Some(&host), &body).await);
+
+    // Act
+    let response = app.get("/sesh/1/calendar.ics", Some(&guest)).await;
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let calendar = support::body_text(response).await;
+
+    // Assert
+    assert!(
+        content_type.starts_with("text/calendar"),
+        "phones open the file in their calendar app"
+    );
+    assert!(
+        calendar.contains("BEGIN:VEVENT") && calendar.contains("TRIGGER:-PT10M"),
+        "the event carries a reminder 10 minutes before"
+    );
+    assert!(
+        calendar.contains(r"SUMMARY:Later\, with commas"),
+        "text is escaped as iCalendar requires"
+    );
+}
+
+#[tokio::test]
+async fn custom_end_time_and_no_seat_limit_post_as_chosen() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let now = Timestamp::now();
+    let end = now.plus_mins(200).round_to_minutes(5);
+    let body = format!(
+        "description=Open+jam&place=Amphitheatre&start_mode=now&until=other&end_time={}&seats=open",
+        end.format_ist_time_input()
+    );
+
+    // Act
+    let response = app.post("/post", Some(&host), &body).await;
+    let sesh = app
+        .state
+        .with_board(|board| {
+            board
+                .get_sesh(SeshId::new(1))
+                .map(|sesh| (sesh.end_at, sesh.capacity))
+        })
+        .expect("lock ok");
+
+    // Assert
+    assert_eq!(
+        response.status(),
+        StatusCode::SEE_OTHER,
+        "a custom end and no seat limit are valid choices"
+    );
+    assert_eq!(
+        sesh,
+        Some((end, SeatCapacity::open())),
+        "the sesh ends at the chosen clock time and takes anyone"
+    );
+}
+
+#[tokio::test]
+async fn host_sets_an_exact_end_time_on_a_five_minute_boundary() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let sesh_id = app.post_live_sesh(&host, "Late+night+push", 2).await;
+    let wanted = Timestamp::now().plus_mins(300).round_to_minutes(5);
+
+    // Act
+    let response = app
+        .post(
+            &format!("/sesh/{sesh_id}/end-time"),
+            Some(&host),
+            &format!("end={}", wanted.format_ist_time_input()),
+        )
+        .await;
+    let end_at = app
+        .state
+        .with_board(|board| board.get_sesh(sesh_id).map(|sesh| sesh.end_at))
+        .expect("lock ok");
+
+    // Assert
+    assert_eq!(
+        support::location(&response),
+        format!("/sesh/{sesh_id}/host"),
+        "the host returns to the badge"
+    );
+    assert_eq!(end_at, Some(wanted), "the sesh now ends at the chosen time");
+}
+
+#[tokio::test]
+async fn live_updates_tell_pages_from_before_a_restart_to_refresh() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+
+    // Act
+    let events = support::body_text(app.get("/events?since=500", None).await).await;
+
+    // Assert
+    assert!(
+        events.contains("event: change") && events.contains("data: 0"),
+        "a page that saw change 500 on a server now at 0 must refresh right away"
+    );
+}
+
+#[tokio::test]
+async fn live_updates_report_which_sesh_changed() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let sesh_id = app.post_live_sesh(&host, "Live+updates", 2).await;
+
+    // Act
+    let events = support::body_text(app.get("/events?since=0", None).await).await;
+
+    // Assert
+    assert!(
+        events.contains("event: change") && events.contains(&format!("data: {sesh_id}")),
+        "a page that missed changes learns exactly which sesh changed"
+    );
+}
+
+#[tokio::test]
+async fn manifest_icons_and_security_headers_are_served() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+
+    // Act
+    let response = app.get("/manifest.webmanifest", None).await;
+    let headers = response.headers().clone();
+    let manifest = support::body_text(response).await;
+    let icon = app.get("/assets/icon-192.png", None).await;
+
+    // Assert
+    assert!(
+        manifest.contains("\"icons\"") && manifest.contains("icon-512.png"),
+        "the manifest lists icons, which installing the app requires"
+    );
+    assert_eq!(icon.status(), StatusCode::OK, "manifest icons are served");
+    let header_text = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(
+        header_text("permissions-policy").contains("geolocation=()"),
+        "location access is explicitly disabled"
+    );
+    assert!(
+        header_text("content-security-policy").contains("script-src 'self'"),
+        "only Sesh's own scripts can run"
+    );
+}
+
+#[tokio::test]
+async fn stale_seat_urls_and_seat_switching_redirect_gracefully() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    app.state
+        .with_board_mut(|board| board.seed_demo_seshes(Timestamp::now()))
+        .expect("seed demo seshes");
+    let user = app.cookie("student@iitgn.ac.in", "Riya");
+
+    // Act
+    let stale_on_way = app.get("/sesh/1/on-the-way", Some(&user)).await;
+    let stale_in_sesh = app.get("/sesh/1/in-sesh", Some(&user)).await;
+    let join_first = app.post("/sesh/1/join", Some(&user), "eta=5").await;
+    let switch = app.post("/sesh/2/join", Some(&user), "eta=10").await;
+
+    // Assert
+    assert_eq!(
+        support::location(&stale_on_way),
+        "/sesh/1",
+        "an on-the-way link without a seat goes to the sesh page"
+    );
+    assert_eq!(
+        support::location(&stale_in_sesh),
+        "/sesh/1",
+        "an in-sesh link without a seat goes to the sesh page"
+    );
+    assert_eq!(
+        support::location(&join_first),
+        "/sesh/1/on-the-way",
+        "joining the first sesh works"
+    );
+    assert_eq!(
+        support::location(&switch),
+        "/sesh/2/on-the-way",
+        "tapping On my way elsewhere moves the seat in one step"
+    );
+}

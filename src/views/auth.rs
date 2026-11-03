@@ -1,0 +1,129 @@
+//! Screen 1: sign in with an IITGN Google account, then one screen on how Sesh works.
+
+use crate::domain::Timestamp;
+use crate::views::assets;
+use crate::views::layout::{
+    Chrome, Live, Page, PageContext, Theme, encode_query_value, escape_html, icon, render_page,
+    sentence_case,
+};
+
+/// Google's standard multicolour "G", used as Google's sign-in branding asks.
+const GOOGLE_MARK: &str = r##"<svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>"##;
+
+/// Which ways to sign in this server offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignInOptions {
+    /// Google sign-in is configured.
+    pub google: bool,
+    /// The development email form is on.
+    pub development: bool,
+}
+
+impl SignInOptions {
+    /// Creates sign-in options.
+    #[must_use]
+    pub const fn new(google: bool, development: bool) -> Self {
+        Self {
+            google,
+            development,
+        }
+    }
+}
+
+/// Renders the sign-in screen. `next` is where to go afterwards (already validated).
+#[must_use]
+pub fn render_signin_screen(
+    options: SignInOptions,
+    next: &str,
+    error: Option<&str>,
+    theme: Theme,
+) -> String {
+    let error_html = error.map_or_else(String::new, |msg| {
+        format!(
+            r#"<p class="form-error" role="alert">{}</p>"#,
+            escape_html(&sentence_case(msg))
+        )
+    });
+    // Google refuses sign-in inside other apps' built-in browsers; the script reveals the
+    // hint there, with the link to open in a real browser.
+    let google = if options.google {
+        format!(
+            r#"<div class="embedded-hint" data-embedded-hint hidden><p class="callout">Google doesn't allow signing in from inside other apps. Open this page in your browser, such as Chrome or Safari.</p><button type="button" class="button button-glass button-large" data-copy-link="{next_attr}">Copy link</button></div><a class="button button-google button-large" href="/auth/google?next={next_query}">{GOOGLE_MARK}Continue with Google</a>"#,
+            next_attr = escape_html(next),
+            next_query = encode_query_value(next)
+        )
+    } else {
+        String::new()
+    };
+    let dev_form = format!(
+        r#"<form class="stack" method="post" action="/auth/dev">
+<input type="hidden" name="next" value="{next}">
+<div class="list">
+<div class="field"><label class="field-label" for="email">IITGN email</label><input id="email" name="email" type="email" required autocomplete="email" autocapitalize="off" spellcheck="false"></div>
+<div class="field"><label class="field-label" for="first_name">First name</label><input id="first_name" name="first_name" type="text" required maxlength="40" autocomplete="given-name"></div>
+</div>
+<button class="button button-glass button-large" type="submit">Sign in</button>
+</form>"#,
+        next = escape_html(next)
+    );
+    let development = match (options.development, options.google) {
+        (false, _) => String::new(),
+        (true, false) => format!(
+            r#"<p class="footnote centered">Development sign-in. The live app uses IITGN Google.</p>{dev_form}"#
+        ),
+        (true, true) => format!(
+            r#"<details class="dev-signin"><summary>Development sign-in</summary>{dev_form}</details>"#
+        ),
+    };
+    let unavailable = if options.google || options.development {
+        ""
+    } else {
+        r#"<p class="callout">Sign-in isn't set up yet. Please check back soon.</p>"#
+    };
+
+    let body = format!(
+        r#"<section class="signin">
+<img class="app-icon" src="/assets/icon.svg?v={version}" alt="" width="96" height="96">
+<h1 class="large-title">Sesh</h1>
+<p class="lead">See what people at IITGN are up to right now, and walk over to join.</p>
+{error_html}{google}{development}{unavailable}
+<p class="footnote centered">Only @iitgn.ac.in accounts. Your email is checked once and never stored.</p>
+</section>"#,
+        version = assets::version()
+    );
+
+    let ctx = PageContext::new(Timestamp::now(), 0, &[]).with_theme(theme);
+    render_page(
+        &Page::new("Sign in", Chrome::Hidden, Live::Off, ctx, &body)
+            .with_main_class("main-narrow main-center"),
+    )
+}
+
+/// Renders the one-time explanation shown after the first sign-in on a device. `next` is
+/// already validated.
+#[must_use]
+pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
+    let body = format!(
+        r#"<section class="welcome">
+<h1 class="large-title">How Sesh works</h1>
+<ul class="list">
+<li class="row row-static"><span class="row-icon">{post}</span><span class="row-text"><span class="row-title">Post what you're up to</span><span class="row-sub">Say where, the way you'd tell a friend.</span></span></li>
+<li class="row row-static"><span class="row-icon">{walk}</span><span class="row-text"><span class="row-title">People walk over</span><span class="row-sub">They tap how soon they'll arrive, and you see them coming.</span></span></li>
+<li class="row row-static"><span class="row-icon">{check}</span><span class="row-text"><span class="row-title">Meet, then put the phone away</span><span class="row-sub">Sesh shows only a timer until you're done.</span></span></li>
+</ul>
+<p class="footnote">Sesh keeps nothing about you after a sesh ends.</p>
+<a class="button button-prominent button-large" href="{next}">Continue</a>
+</section>"#,
+        post = icon("plus"),
+        walk = icon("walk"),
+        check = icon("check"),
+        next = escape_html(next)
+    );
+
+    let ctx = PageContext::new(Timestamp::now(), 0, &[]).with_theme(theme);
+    render_page(
+        &Page::new("How Sesh works", Chrome::Hidden, Live::Off, ctx, &body)
+            .with_main_class("main-narrow main-center"),
+    )
+}

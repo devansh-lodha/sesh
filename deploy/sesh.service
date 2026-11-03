@@ -1,0 +1,33 @@
+# Sesh as a systemd service. Installed by deploy/setup.sh to /etc/systemd/system/sesh.service.
+[Unit]
+Description=Sesh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sesh
+Group=sesh
+WorkingDirectory=/srv/sesh
+EnvironmentFile=/etc/sesh.env
+ExecStart=/srv/sesh/current/sesh
+Restart=always
+RestartSec=1
+# SIGTERM lets Sesh finish requests and save the live board for the next start.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Sesh needs nothing beyond its data folder and the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/srv/sesh/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,145 @@
+//! Calendar files, so people can add an upcoming sesh to their phone's calendar.
+//!
+//! The phone's own calendar gives a reliable reminder without Sesh storing anything or
+//! sending notifications. The file carries only what the board already shows.
+
+use crate::domain::{Sesh, Timestamp};
+
+/// Longest content line before folding, in bytes (RFC 5545 section 3.1).
+const MAX_LINE_BYTES: usize = 75;
+
+/// Whose calendar the event is for, which changes the reminder wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CalendarAudience {
+    /// The host, reminded to check in.
+    Host,
+    /// Someone planning to go.
+    Guest,
+}
+
+/// Renders an iCalendar file for one sesh, with a reminder 10 minutes before it starts.
+#[must_use]
+pub fn render_calendar(
+    sesh: &Sesh,
+    public_url: &str,
+    now: Timestamp,
+    audience: CalendarAudience,
+) -> String {
+    let url = format!("{public_url}/sesh/{}", sesh.id);
+    let (alarm, note) = match audience {
+        CalendarAudience::Host => (
+            "Time to check in on Sesh",
+            format!("Check in on Sesh when you get to the spot: {url}"),
+        ),
+        CalendarAudience::Guest => (
+            "Starting soon on Sesh",
+            format!("Join from Sesh once the host checks in: {url}"),
+        ),
+    };
+    let lines = [
+        String::from("BEGIN:VCALENDAR"),
+        String::from("VERSION:2.0"),
+        String::from("PRODID:-//Sesh//IITGN//EN"),
+        String::from("CALSCALE:GREGORIAN"),
+        String::from("METHOD:PUBLISH"),
+        String::from("BEGIN:VEVENT"),
+        format!("UID:sesh-{}-{}@sesh", sesh.id, sesh.start_at.as_secs()),
+        format!("DTSTAMP:{}", now.format_utc_ics()),
+        format!("DTSTART:{}", sesh.start_at.format_utc_ics()),
+        format!("DTEND:{}", sesh.end_at.format_utc_ics()),
+        format!("SUMMARY:{}", escape_text(sesh.description.as_str())),
+        format!("LOCATION:{}", escape_text(sesh.place.as_str())),
+        format!("DESCRIPTION:{}", escape_text(&note)),
+        format!("URL:{url}"),
+        String::from("BEGIN:VALARM"),
+        String::from("ACTION:DISPLAY"),
+        format!("DESCRIPTION:{}", escape_text(alarm)),
+        String::from("TRIGGER:-PT10M"),
+        String::from("END:VALARM"),
+        String::from("END:VEVENT"),
+        String::from("END:VCALENDAR"),
+    ];
+    let mut out = String::new();
+    for line in &lines {
+        fold_line(line, &mut out);
+    }
+    out
+}
+
+/// Escapes text values: backslash, semicolon, comma, and newlines.
+fn escape_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            ';' => out.push_str("\\;"),
+            ',' => out.push_str("\\,"),
+            '\n' => out.push_str("\\n"),
+            '\r' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Writes one content line, folding it so no physical line exceeds 75 bytes and no
+/// character is split, ending with CRLF.
+fn fold_line(line: &str, out: &mut String) {
+    let mut used = 0_usize;
+    for ch in line.chars() {
+        let len = ch.len_utf8();
+        if used.saturating_add(len) > MAX_LINE_BYTES {
+            out.push_str("\r\n ");
+            used = 1;
+        }
+        out.push(ch);
+        used = used.saturating_add(len);
+    }
+    out.push_str("\r\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fold_line_long_text_stays_within_75_bytes_and_unfolds_exactly() {
+        // Arrange
+        // Devanagari takes three bytes a character, so folds must land between characters.
+        let line = format!(
+            "DESCRIPTION:{}",
+            "\u{91a}\u{93e}\u{92f} \u{92a}\u{947} \u{91a}\u{930}\u{94d}\u{91a}\u{93e} ".repeat(12)
+        );
+        let mut out = String::new();
+
+        // Act
+        fold_line(&line, &mut out);
+
+        // Assert
+        for physical in out.split("\r\n").filter(|part| !part.is_empty()) {
+            assert!(
+                physical.len() <= MAX_LINE_BYTES,
+                "calendar apps may reject lines longer than 75 bytes"
+            );
+        }
+        let unfolded = out.replace("\r\n ", "");
+        assert_eq!(
+            unfolded.strip_suffix("\r\n"),
+            Some(line.as_str()),
+            "folding only inserts line breaks, so unfolding restores the text"
+        );
+    }
+
+    #[test]
+    fn escape_text_protects_icalendar_separators() {
+        // Act
+        let escaped = escape_text("Tea, chai; and \\ more\nnext line");
+
+        // Assert
+        assert_eq!(
+            escaped, "Tea\\, chai\\; and \\\\ more\\nnext line",
+            "commas, semicolons, backslashes, and newlines are escaped"
+        );
+    }
+}

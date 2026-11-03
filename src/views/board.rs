@@ -1,0 +1,242 @@
+//! Screen 2: the Now tab, with the viewer's most urgent item, then live and upcoming seshes.
+
+use std::fmt::Write as _;
+
+use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
+use crate::views::layout::{
+    Chrome, Live, Page, PageContext, Tab, escape_html, icon, render_page, seats_pill, time_tag,
+};
+
+/// Search appears once the board holds more seshes than fit on one screen.
+const SEARCH_THRESHOLD: usize = 5;
+
+/// Everything the Now tab shows to one person.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct BoardView<'a> {
+    /// Shared per-page values.
+    pub ctx: PageContext<'a>,
+    /// The viewer.
+    pub user_id: UserId,
+    /// Current search text.
+    pub query: &'a str,
+    /// Live seshes matching the search.
+    pub live: &'a [&'a Sesh],
+    /// Upcoming seshes matching the search.
+    pub upcoming: &'a [&'a Sesh],
+    /// Seshes the viewer hosts.
+    pub hosted: &'a [&'a Sesh],
+    /// The seat the viewer holds, if any.
+    pub held: Option<(&'a Sesh, &'a Seat)>,
+}
+
+/// Renders the Now tab.
+#[must_use]
+pub fn render_board_screen(view: &BoardView<'_>) -> String {
+    let now = view.ctx.now;
+    let mut html = String::from(r#"<h1 class="large-title">Now</h1>"#);
+
+    if let Some(activity) = render_activity(view, now) {
+        html.push_str(&activity);
+    }
+
+    let searching = !view.query.trim().is_empty();
+    let total = view.live.len().saturating_add(view.upcoming.len());
+    if searching || total >= SEARCH_THRESHOLD {
+        let _ = write!(
+            html,
+            r#"<form class="search" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
+            icon("search"),
+            escape_html(view.query)
+        );
+    }
+
+    if total == 0 {
+        if searching {
+            let _ = write!(
+                html,
+                r#"<section class="empty"><p class="empty-title">Nothing matches &ldquo;{}&rdquo;</p><a class="button button-glass" href="/">Clear search</a></section>"#,
+                escape_html(view.query.trim())
+            );
+        } else {
+            let _ = write!(
+                html,
+                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where. People nearby can walk over and join.</p><a class="button button-prominent" href="/post">Post a sesh</a></section>"#,
+                icon("now")
+            );
+        }
+    }
+
+    if !view.live.is_empty() {
+        html.push_str(r#"<section class="section"><h2 class="section-title"><span class="live-dot" aria-hidden="true"></span>Live</h2><ul class="list">"#);
+        for &sesh in view.live {
+            render_live_row(&mut html, sesh, view.user_id);
+        }
+        html.push_str("</ul></section>");
+    }
+
+    if !view.upcoming.is_empty() {
+        html.push_str(
+            r#"<section class="section"><h2 class="section-title">Upcoming</h2><ul class="list">"#,
+        );
+        for &sesh in view.upcoming {
+            render_upcoming_row(&mut html, sesh, view.user_id, now);
+        }
+        html.push_str("</ul></section>");
+    }
+
+    let you_active = !view.hosted.is_empty() || view.held.is_some();
+    render_page(&Page::new(
+        "Now",
+        Chrome::Tabs {
+            current: Tab::Now,
+            you_has_activity: you_active,
+        },
+        Live::Board,
+        view.ctx,
+        &html,
+    ))
+}
+
+/// The one thing that needs the viewer most right now, shaped like a Live Activity.
+fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
+    let capsule = |tone: &str, href: String, symbol: &str, title: String, sub: String| {
+        format!(
+            r#"<a class="activity {tone}" href="{href}"><span class="activity-icon">{}</span><span class="activity-text"><span class="activity-title">{title}</span><span class="activity-sub">{sub}</span></span>{}</a>"#,
+            icon(symbol),
+            icon("chevron-right")
+        )
+    };
+
+    for &sesh in view.hosted {
+        if let Some(prompt) = sesh.pending_prompt {
+            let title = match prompt {
+                HostPrompt::StillHere { .. } => String::from("Still here?"),
+                HostPrompt::CantFindHost { reported_by, .. } => {
+                    sesh.seats.iter().find(|s| s.id == reported_by).map_or_else(
+                        || String::from("Someone can't find you"),
+                        |s| format!("{} can't find you", escape_html(s.first_name.as_str())),
+                    )
+                }
+            };
+            let sub = format!(
+                r#"Confirm within <span data-until="{}" data-format="words">10 min</span>"#,
+                prompt.deadline().as_secs()
+            );
+            return Some(capsule(
+                "activity-alert",
+                format!("/sesh/{}/host", sesh.id),
+                "bell",
+                title,
+                sub,
+            ));
+        }
+    }
+
+    if let Some((sesh, seat)) = view.held {
+        let desc = escape_html(sesh.description.as_str());
+        return Some(match seat.status {
+            SeatStatus::OnTheWay {
+                hold_expires_at, ..
+            } => capsule(
+                "activity-live",
+                format!("/sesh/{}/on-the-way", sesh.id),
+                "walk",
+                format!("On your way to {desc}"),
+                format!(
+                    r#"Seat held <span data-until="{}" data-format="words">15 min</span>"#,
+                    hold_expires_at.as_secs()
+                ),
+            ),
+            SeatStatus::Arrived { .. } => capsule(
+                "activity-live",
+                format!("/sesh/{}/in-sesh", sesh.id),
+                "check",
+                format!("In {desc}"),
+                format!("Until {}", time_tag(sesh.end_at)),
+            ),
+        });
+    }
+
+    for &sesh in view.hosted {
+        let desc = escape_html(sesh.description.as_str());
+        if sesh.is_live() {
+            let coming = sesh.seats.iter().filter(|s| s.is_on_the_way()).count();
+            let sub = match coming {
+                0 => format!("Until {}", time_tag(sesh.end_at)),
+                1 => String::from("1 person on the way"),
+                n => format!("{n} people on the way"),
+            };
+            return Some(capsule(
+                "activity-live",
+                format!("/sesh/{}/host", sesh.id),
+                "now",
+                format!("Hosting {desc}"),
+                sub,
+            ));
+        }
+        if sesh.can_check_in(now) {
+            return Some(capsule(
+                "activity-live",
+                format!("/sesh/{}/checkin", sesh.id),
+                "check",
+                String::from("Time to check in"),
+                desc,
+            ));
+        }
+    }
+    None
+}
+
+fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
+    let trailing = if sesh.host_id == user_id {
+        String::from(r#"<span class="pill pill-own">Yours</span>"#)
+    } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
+        String::from(r#"<span class="pill pill-own">Your seat</span>"#)
+    } else {
+        seats_pill(sesh.seats_left())
+    };
+    let late = if sesh.is_late_night() {
+        format!(
+            r#"<span class="row-flag">{}Late night</span>"#,
+            icon("moon")
+        )
+    } else {
+        String::new()
+    };
+    let _ = write!(
+        out,
+        r#"<li><a class="row row-link" href="/sesh/{id}"><span class="row-text"><span class="row-title">{desc}</span><span class="row-sub">{place} &middot; until {end}</span>{late}</span>{trailing}{chevron}</a></li>"#,
+        id = sesh.id,
+        desc = escape_html(sesh.description.as_str()),
+        place = escape_html(sesh.place.as_str()),
+        end = time_tag(sesh.end_at),
+        chevron = icon("chevron-right")
+    );
+}
+
+fn render_upcoming_row(out: &mut String, sesh: &Sesh, user_id: UserId, now: Timestamp) {
+    let trailing = if sesh.host_id == user_id {
+        String::from(r#"<span class="pill pill-own">Yours</span>"#)
+    } else {
+        String::new()
+    };
+    let late = if sesh.is_late_night() {
+        format!(
+            r#"<span class="row-flag">{}Late night</span>"#,
+            icon("moon")
+        )
+    } else {
+        String::new()
+    };
+    let _ = write!(
+        out,
+        r#"<li><a class="row row-link" href="/sesh/{id}"><span class="row-text"><span class="row-title">{desc}</span><span class="row-sub">{day} {start} &middot; {place}</span>{late}</span>{trailing}{chevron}</a></li>"#,
+        id = sesh.id,
+        desc = escape_html(sesh.description.as_str()),
+        day = sesh.start_at.format_ist_day(now),
+        start = time_tag(sesh.start_at),
+        place = escape_html(sesh.place.as_str()),
+        chevron = icon("chevron-right")
+    );
+}
