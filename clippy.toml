@@ -1,0 +1,5 @@
+allow-expect-in-tests = true
+allow-unwrap-in-tests = false
+disallowed-methods = [
+    { path = "std::panic::catch_unwind", reason = "panic::catch_unwind is prohibited; production profiles use panic = abort" },
+]

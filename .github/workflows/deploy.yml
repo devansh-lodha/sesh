@@ -1,0 +1,52 @@
+# Every push to main is checked, built, and made live; a release that fails its health
+# check is rolled back automatically. Needs repository secrets DEPLOY_HOST, DEPLOY_KEY
+# (private key for the sesh user), and KNOWN_HOSTS (output of ssh-keyscan DEPLOY_HOST).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Check
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --all-features --locked
+          cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.KNOWN_HOSTS }}
+          HOST: sesh@${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          release="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          ssh "$HOST" "mkdir -p /srv/sesh/releases/$release"
+          scp target/release/cs437-saab-hack "$HOST:/srv/sesh/releases/$release/sesh"
+          scp deploy/activate.sh "$HOST:/srv/sesh/releases/$release/activate.sh"
+          ssh "$HOST" "bash /srv/sesh/releases/$release/activate.sh $release"
