@@ -51,7 +51,6 @@
     0 0 0 0.5px rgba(0, 0, 0, 0.1);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
   --glow: rgba(255, 255, 255, 0.75);
-  --tab-selected: rgba(120, 120, 128, 0.16);
 
   --google-bg: #ffffff;
   --google-ink: #1f1f1f;
@@ -103,7 +102,6 @@
       0 0 0 0.5px rgba(0, 0, 0, 0.6);
     --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
     --glow: rgba(255, 255, 255, 0.25);
-    --tab-selected: rgba(255, 255, 255, 0.12);
     --google-bg: #131314;
     --google-ink: #e3e3e3;
     --google-line: #8e918f;
@@ -145,7 +143,6 @@
     0 0 0 0.5px rgba(0, 0, 0, 0.6);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
   --glow: rgba(255, 255, 255, 0.25);
-  --tab-selected: rgba(255, 255, 255, 0.12);
   --google-bg: #131314;
   --google-ink: #e3e3e3;
   --google-line: #8e918f;
@@ -305,8 +302,8 @@ time {
     var(--gutter-left);
 }
 
-.chrome-tabs .main {
-  padding-bottom: calc(var(--safe-bottom) + 128px);
+.chrome-home .main {
+  padding-bottom: calc(var(--safe-bottom) + 108px);
 }
 
 .chrome-back .main {
@@ -413,7 +410,7 @@ time {
 }
 
 .float-button,
-.tabbar-action {
+.post-button {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -439,7 +436,7 @@ time {
 
 /* Touched glass swells slightly and glows from the finger. */
 .float-button::after,
-.tabbar-action::after {
+.post-button::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -451,94 +448,34 @@ time {
 }
 
 .float-button:active,
-.tabbar-action:active {
+.post-button:active {
   transform: scale(1.08);
 }
 
 .float-button:active::after,
-.tabbar-action:active::after {
+.post-button:active::after {
   opacity: 1;
   transition-duration: 60ms;
 }
 
-.tabbar {
+/* The board's one floating control, kept on the content column's trailing edge. */
+.post-button {
   position: fixed;
   z-index: 30;
-  left: 0;
-  right: 0;
+  right: max(var(--gutter-right), calc((100% - var(--column)) / 2 + var(--gutter-right)));
   bottom: max(16px, calc(var(--safe-bottom) - 10px));
-  max-width: var(--column);
-  margin: 0 auto;
-  padding: 0 max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  pointer-events: none;
-  view-transition-name: tabbar;
-}
-
-.tabbar > * {
-  pointer-events: auto;
-}
-
-.tabbar-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 999px;
-}
-
-.tab {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-width: 88px;
-  height: 54px;
-  padding: 0 18px;
-  border-radius: 999px;
-  color: var(--label);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  text-decoration: none;
-  transition: background-color 200ms var(--ease), color 200ms var(--ease);
-}
-
-.tab .icon {
-  width: 26px;
-  height: 26px;
-}
-
-.tab[aria-current="page"] {
-  color: var(--tint);
-  background: var(--tab-selected);
-}
-
-.tab:active {
-  background: var(--fill-strong);
-}
-
-.tab-dot {
-  position: absolute;
-  top: 7px;
-  left: calc(50% + 8px);
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--tint);
-}
-
-.tabbar-action {
   width: 62px;
   height: 62px;
+  view-transition-name: post-button;
 }
 
-.tabbar-action .icon {
+.post-button .icon {
   width: 26px;
   height: 26px;
+}
+
+.post-button-label {
+  display: none;
 }
 
 .sheet-bar {
@@ -2050,7 +1987,7 @@ input::-webkit-date-and-time-value {
   .chip:active,
   .activity:active,
   .float-button:active,
-  .tabbar-action:active {
+  .post-button:active {
     transform: none;
   }
 
@@ -2123,32 +2060,31 @@ input::-webkit-date-and-time-value {
   }
 }
 
-/* Brand header, profile avatar, and calendar picker. */
-.brand-header {
+/* Board title row, profile avatar, and calendar picker. */
+
+/* Logo, app name, feedback, and the way into You share one row, so the large title stays
+   at the top, where the scroll threshold for the edge title expects it. */
+.board-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.0625rem;
-  font-weight: 700;
-  color: var(--label);
+.board-head .large-title {
+  flex: 1;
+  margin: 0;
 }
 
-.brand-logo,
-.tabbar-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+.board-logo {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
 }
 
 .pilot-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   min-height: 30px;
@@ -2159,6 +2095,42 @@ input::-webkit-date-and-time-value {
   font-size: 0.8125rem;
   font-weight: 600;
   text-decoration: none;
+}
+
+.you-button {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--label);
+  text-decoration: none;
+}
+
+.you-button .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.you-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* The dot pairs with the button's accessible name, so colour is not the only signal. */
+.you-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--tint);
+  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .profile-head {
@@ -2193,13 +2165,6 @@ input::-webkit-date-and-time-value {
   font-weight: 700;
 }
 
-.tab-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
 .name-input {
   width: 100%;
   min-height: 36px;
@@ -2222,109 +2187,52 @@ input::-webkit-date-and-time-value {
   margin-top: 4px;
 }
 
-.tabbar-brand,
-.tabbar-action-label {
-  display: none;
-}
-
-/* Desktop left-sidebar layout. */
-@media (min-width: 768px) {
-  .chrome-tabs .edge-top {
+/* Phones shorten the pill so the whole title row fits on one line. */
+@media (max-width: 479px) {
+  .pilot-pill-lead {
     display: none;
   }
+}
 
-  .chrome-tabs .tabbar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    right: auto;
-    width: 248px;
-    max-width: none;
-    margin: 0;
-    padding: 28px 16px;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 16px;
-    background: var(--surface);
-    box-shadow: inset -0.5px 0 0 var(--separator);
-    pointer-events: auto;
+@media (max-width: 359px) {
+  .board-logo {
+    display: none;
+  }
+}
+
+/* Desktop: the same single board, wider, with a labelled Post button. */
+@media (min-width: 768px) {
+  .chrome-home .main {
+    max-width: 66rem;
+    padding: 36px 40px calc(var(--safe-bottom) + 112px);
   }
 
-  .tabbar-brand {
-    display: flex;
+  .post-button {
+    right: max(40px, calc((100% - 66rem) / 2 + 40px));
+    bottom: 32px;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 4px 12px 12px;
-    color: var(--label);
-    font-size: 1.375rem;
-    font-weight: 700;
-    text-decoration: none;
-  }
-
-  .tabbar-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-  }
-
-  .chrome-tabs .tabbar-tabs {
-    flex-direction: column;
-    gap: 6px;
-    padding: 0;
-    border-radius: 16px;
-    background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: none;
-  }
-
-  .chrome-tabs .tab {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 12px;
-    width: 100%;
-    height: 48px;
-    padding: 0 14px;
-    border-radius: 14px;
-    font-size: 1rem;
-  }
-
-  .chrome-tabs .tab-dot {
-    position: static;
-    margin-left: auto;
-  }
-
-  .chrome-tabs .tabbar-action {
-    width: 100%;
-    height: 48px;
-    margin-top: 8px;
-    padding: 0 16px;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     gap: 8px;
+    width: auto;
+    height: 52px;
+    padding: 0 22px 0 18px;
+    border-radius: 999px;
     font-size: 1rem;
     font-weight: 600;
   }
 
-  .tabbar-action-label {
-    display: inline;
+  .post-button .icon {
+    width: 22px;
+    height: 22px;
   }
 
-  .chrome-tabs .main {
-    margin-left: 248px;
-    margin-right: 0;
-    width: calc(100% - 248px);
-    max-width: 66rem;
-    padding: 36px 40px 64px;
+  .post-button-label {
+    display: inline;
   }
 }
 
 @media (min-width: 1024px) {
-  .chrome-tabs .section > ul.list:has(> li:nth-child(2)) {
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
     gap: 12px;
@@ -2332,13 +2240,13 @@ input::-webkit-date-and-time-value {
     border-radius: 0;
   }
 
-  .chrome-tabs .section > ul.list:has(> li:nth-child(2)) > li {
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) > li {
     background: var(--surface);
     border-radius: var(--radius-card);
     overflow: hidden;
   }
 
-  .chrome-tabs .section > ul.list:has(> li:nth-child(2)) > li + li::before {
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) > li + li::before {
     display: none;
   }
 }

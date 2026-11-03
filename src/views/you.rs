@@ -1,10 +1,11 @@
-//! Screen 9: the You tab, with the viewer's seshes and seat, appearance, and account.
+//! Screen 9: You, opened from the board, with the viewer's seshes and seat, appearance,
+//! and account.
 
 use std::fmt::Write as _;
 
 use crate::domain::{BlockedPerson, FirstName, Seat, SeatStatus, Sesh};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Tab, Theme, confirmed_action, escape_html, icon, render_page,
+    Chrome, Live, Page, PageContext, Theme, confirmed_action, escape_html, icon, render_page,
     time_tag,
 };
 
@@ -75,9 +76,10 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
 
     render_page(&Page::new(
         "You",
-        Chrome::Tabs {
-            current: Tab::You,
-            you_has_activity: false,
+        Chrome::Back {
+            href: "/",
+            label: "Sesh",
+            trailing: "",
         },
         Live::Off,
         view.ctx,

@@ -711,7 +711,7 @@
   // Glass buttons glow from where the finger lands.
   document.addEventListener("pointerdown", function (ev) {
     lastInteraction = Date.now();
-    var target = ev.target instanceof Element ? ev.target.closest(".float-button, .tabbar-action") : null;
+    var target = ev.target instanceof Element ? ev.target.closest(".float-button, .post-button") : null;
     if (!target) return;
     var box = target.getBoundingClientRect();
     target.style.setProperty("--press-x", ev.clientX - box.left + "px");
