@@ -76,7 +76,7 @@ mod support {
 }
 
 #[test]
-fn join_before_check_in_is_rejected_and_works_once_the_host_checks_in() {
+fn scheduled_sesh_allows_reserving_a_seat_and_notifies_when_host_checks_in() {
     // Arrange
     let mut board = BoardState::new(TEST_SECRET);
     let now = Timestamp::from_secs(MINUTE_START);
@@ -87,7 +87,7 @@ fn join_before_check_in_is_rejected_and_works_once_the_host_checks_in() {
         .expect("scheduled post succeeds");
 
     // Act
-    let premature = support::join(&mut board, &joiner, sesh_id, now);
+    let reserved = support::join(&mut board, &joiner, sesh_id, now);
     let place = Place::try_new("AB 7/103").expect("valid place");
     board
         .check_in_sesh(sesh_id, host.id, place, start_at)
@@ -95,12 +95,15 @@ fn join_before_check_in_is_rejected_and_works_once_the_host_checks_in() {
 
     // Assert
     assert!(
-        premature.is_err(),
-        "an upcoming sesh must not be joinable before the host checks in"
+        reserved.is_ok(),
+        "an upcoming sesh allows reserving a seat before check-in"
     );
     assert!(
-        support::join(&mut board, &joiner, sesh_id, start_at).is_ok(),
-        "joining works once the host has checked in"
+        board
+            .notices_for(joiner.id)
+            .iter()
+            .any(|n| n.body.contains("Now live at AB 7/103")),
+        "reserved seat holders are notified when the host checks in"
     );
 }
 
@@ -852,5 +855,97 @@ fn calendar_times_are_written_in_utc() {
     assert_eq!(
         written, "20261102T130000Z",
         "6:30 PM in India is 13:00 UTC, which every calendar app reads the same way"
+    );
+}
+
+#[test]
+fn scheduling_in_the_past_is_rejected_and_rescheduling_updates_times() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::parse_ist_datetime_local("2026-11-03T13:30").expect("valid time");
+    let host = support::person("Host");
+    let guest = support::person("Guest");
+
+    // Act
+    let past_attempt = support::post(
+        &mut board,
+        &host,
+        Some(now.minus_secs(600)),
+        now.plus_mins(60),
+        3,
+        now,
+    );
+    let sesh_id = support::post(
+        &mut board,
+        &host,
+        Some(now.plus_mins(60)),
+        now.plus_mins(120),
+        3,
+        now,
+    )
+    .expect("valid scheduled post");
+    support::join(&mut board, &guest, sesh_id, now).expect("seat reservation succeeds");
+    let new_start = now.plus_mins(90);
+    let new_end = now.plus_mins(150);
+    board
+        .reschedule_sesh(sesh_id, host.id, new_start, new_end, now)
+        .expect("rescheduling succeeds");
+
+    // Assert
+    assert!(
+        past_attempt.is_err(),
+        "scheduling a sesh in the past must be rejected"
+    );
+    let sesh = board.get_sesh(sesh_id).expect("sesh exists");
+    assert_eq!(
+        sesh.start_at, new_start,
+        "scheduled start time updates when rescheduled"
+    );
+    assert_eq!(
+        sesh.end_at, new_end,
+        "scheduled end time updates when rescheduled"
+    );
+    assert!(
+        !sesh.is_late_night(),
+        "an afternoon sesh ending at 4:00 PM is never flagged as late night"
+    );
+}
+
+#[test]
+fn blocking_and_unblocking_a_person_controls_all_seshes_by_that_host() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let guest = support::person("Guest");
+    let first_sesh =
+        support::post(&mut board, &host, None, now.plus_mins(60), 3, now).expect("post succeeds");
+    let second_sesh = support::post(
+        &mut board,
+        &host,
+        Some(now.plus_mins(120)),
+        now.plus_mins(180),
+        3,
+        now,
+    )
+    .expect("second post succeeds");
+    let seat_id = support::join(&mut board, &guest, first_sesh, now).expect("join succeeds");
+
+    // Act
+    board
+        .block_seat_holder(first_sesh, host.id, seat_id, now)
+        .expect("host blocks seat holder");
+    let join_second_while_blocked = support::join(&mut board, &guest, second_sesh, now);
+    let _ = board.unblock_user(host.id, guest.id);
+    let join_second_after_unblock = support::join(&mut board, &guest, second_sesh, now);
+
+    // Assert
+    assert!(
+        join_second_while_blocked.is_err(),
+        "a blocked person cannot join any other sesh by the same host"
+    );
+    assert!(
+        join_second_after_unblock.is_ok(),
+        "unblocking lets them join the host's seshes again"
     );
 }

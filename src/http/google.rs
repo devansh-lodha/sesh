@@ -63,6 +63,8 @@ pub struct VerifiedAccount {
     pub subject: String,
     /// The best available first name.
     pub first_name: String,
+    /// Google profile photo URL (`https://*.googleusercontent.com/...`), when provided.
+    pub picture: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,6 +96,8 @@ struct IdClaims {
     given_name: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    picture: String,
     #[serde(default)]
     nonce: String,
 }
@@ -204,7 +208,33 @@ pub fn verify_id_token(
     Ok(VerifiedAccount {
         subject: claims.sub,
         first_name: first_name(&claims.given_name, &claims.name, &email),
+        picture: clean_google_picture(&claims.picture),
     })
+}
+
+/// Validates a Google profile avatar URL so only safe `googleusercontent.com` HTTPS URLs are kept.
+fn clean_google_picture(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 512
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return None;
+    }
+    let rest = trimmed.strip_prefix("https://")?;
+    let host = rest.split('/').next()?;
+    let valid_host = host == "googleusercontent.com"
+        || host
+            .strip_suffix(".googleusercontent.com")
+            .is_some_and(|sub| {
+                !sub.is_empty()
+                    && sub
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+            });
+    valid_host.then(|| trimmed.to_owned())
 }
 
 /// Picks a first name: Google's given name, else the first word of the full name, else

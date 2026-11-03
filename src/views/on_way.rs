@@ -2,6 +2,7 @@
 
 use crate::domain::sesh::MAX_WRONG_CODES;
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh};
+use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page, time_tag,
 };
@@ -37,7 +38,12 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
     };
 
     let tries_left = seat.code_tries_left();
-    let code_section = if tries_left == 0 {
+    let code_section = if sesh.is_scheduled() {
+        format!(
+            r#"<p class="callout">Your seat is reserved. Once {host} checks in at the spot, the arrival code box will appear here automatically.</p><div class="section">{}</div>"#,
+            calendar_action_link(sesh, "button button-glass button-large")
+        )
+    } else if tries_left == 0 {
         format!(
             r#"<p class="callout">Too many wrong codes. Ask {host} to tap Arrived on their screen.</p>"#
         )
@@ -56,7 +62,9 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         sesh.pending_prompt,
         Some(HostPrompt::CantFindHost { reported_by, .. }) if reported_by == seat.id
     );
-    let help = if reported {
+    let help = if sesh.is_scheduled() {
+        String::new()
+    } else if reported {
         let deadline = sesh
             .pending_prompt
             .map_or(0, |prompt| prompt.deadline().as_secs());
@@ -75,8 +83,24 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         "button button-plain destructive",
     );
 
+    let hold_banner = if sesh.is_scheduled() {
+        format!(
+            r#"<div class="hold"><span class="hold-label">{clock}Seat reserved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
+            clock = icon("clock"),
+            day = sesh.start_at.format_ist_day(view.ctx.now),
+            start = time_tag(sesh.start_at),
+        )
+    } else {
+        format!(
+            r#"<div class="hold"><span class="hold-label">{walk}Seat held</span><span class="hold-time">Arrive by {by} &middot; <strong data-until="{until}">15:00</strong></span></div>"#,
+            walk = icon("walk"),
+            by = time_tag(hold_expires),
+            until = hold_expires.as_secs(),
+        )
+    };
+
     let body = format!(
-        r#"<div class="hold"><span class="hold-label">{walk}Seat held</span><span class="hold-time">Arrive by {by} &middot; <strong data-until="{until}">15:00</strong></span></div>
+        r#"{hold_banner}
 <header class="hero"><h1 class="title1">{desc}</h1></header>
 <ul class="list">
 <li class="row row-static"><span class="row-label">Where</span><span class="row-value">{place}</span></li>
@@ -85,9 +109,6 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
 </ul>
 <section class="section"><h2 class="section-title">When you get there</h2>{code_section}</section>
 <div class="actions">{help}{cancel}</div>"#,
-        walk = icon("walk"),
-        by = time_tag(hold_expires),
-        until = hold_expires.as_secs(),
         desc = escape_html(sesh.description.as_str()),
         place = escape_html(sesh.place.as_str()),
     );

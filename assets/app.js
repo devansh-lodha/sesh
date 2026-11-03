@@ -80,6 +80,13 @@
     return (h % 12 === 0 ? 12 : h % 12) + ":" + mm + (h < 12 ? " AM" : " PM");
   }
 
+  function clockInputText(secs) {
+    var d = new Date((secs + IST_OFFSET_SECS) * 1000);
+    var h = d.getUTCHours();
+    var m = d.getUTCMinutes();
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+  }
+
   // Reads a datetime-local value ("2026-11-03T18:30") as IST.
   function parseIstLocal(value) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
@@ -129,6 +136,30 @@
       var text = clockText(end);
       if (labels[i].textContent !== text) labels[i].textContent = text;
     }
+    var endInput = form.querySelector('[name="end_time"]');
+    if (endInput && !endInput.hasAttribute("data-user-edited")) {
+      var defaultEnd = Math.round((start + 90 * 60) / QUICK_END_STEP_SECS) * QUICK_END_STEP_SECS;
+      endInput.value = clockInputText(defaultEnd);
+    }
+  }
+
+  function validateStartInput(input) {
+    if (!input || typeof input.setCustomValidity !== "function") return;
+    if (input.disabled) {
+      input.setCustomValidity("");
+      return;
+    }
+    var now = serverNow();
+    var picked = parseIstLocal(input.value);
+    if (picked === null) {
+      input.setCustomValidity("Pick a start date and time.");
+    } else if (picked + 300 < now) {
+      input.setCustomValidity("Start time cannot be in the past.");
+    } else if (picked > now + 7 * 86400) {
+      input.setCustomValidity("Start time must be within the next 7 days.");
+    } else {
+      input.setCustomValidity("");
+    }
   }
 
   // Fields for the choice not taken are disabled: the browser then skips validating them,
@@ -140,7 +171,10 @@
     var other = document.getElementById("until-other");
     var start = form.querySelector('[name="start_at"]');
     var end = form.querySelector('[name="end_time"]');
-    if (start) start.disabled = !(later && later.checked);
+    if (start) {
+      start.disabled = !(later && later.checked);
+      validateStartInput(start);
+    }
     if (end) end.disabled = !(other && other.checked);
   }
 
@@ -422,17 +456,81 @@
     var hint = document.querySelector("[data-embedded-hint]");
     if (hint && inAppBrowser()) hint.hidden = false;
 
+    var startInputs = document.querySelectorAll("[data-start-input]");
+    for (var s = 0; s < startInputs.length; s++) {
+      (function (input) {
+        input.addEventListener("input", function () {
+          validateStartInput(input);
+          if (input.form && input.form.id === "post-form") updateUntilLabels(serverNow());
+        });
+        validateStartInput(input);
+      })(startInputs[s]);
+    }
+
+    var endInput = document.querySelector('#post-form [name="end_time"]');
+    if (endInput) {
+      endInput.addEventListener("input", function () {
+        endInput.setAttribute("data-user-edited", "1");
+      });
+    }
+
     syncPostFields();
     syncScroll();
     syncWakeLock();
+    syncBackGuard();
+  }
+
+  function logicalBackTarget() {
+    var backBtn = document.querySelector(".float-bar a.float-button[href], .sheet-bar a.float-button[href]");
+    if (backBtn) return backBtn.getAttribute("href");
+    if (location.pathname === "/you") return "/";
+    return null;
+  }
+
+  // Ensures hardware/swipe Back on a sub-screen or tab always steps logically back to its
+  // parent screen (such as Now) instead of cycling through intermediate form submissions.
+  function syncBackGuard() {
+    var target = logicalBackTarget();
+    if (!target || !window.history || !history.replaceState) return;
+    var state = history.state || {};
+    if (state.seshGuardInstalled) return;
+    var currentUrl = location.pathname + location.search + location.hash;
+    history.replaceState({ seshLogicalRedirect: target }, "", target);
+    history.pushState({ seshGuardInstalled: true, seshBackTo: target }, "", currentUrl);
+  }
+
+  function openCalendarSheet(link) {
+    var sheet = document.getElementById("calendar-sheet");
+    if (!sheet || typeof sheet.showModal !== "function") return false;
+    var g = document.getElementById("calendar-google");
+    var o = document.getElementById("calendar-outlook");
+    var i = document.getElementById("calendar-ics");
+    var seshUrl = location.origin + (link.getAttribute("data-calendar-ics") || "").replace(/\/calendar\.ics$/, "");
+    var details = "&details=" + encodeURIComponent("Open on Sesh: " + seshUrl);
+    var bodyParam = "&body=" + encodeURIComponent("Open on Sesh: " + seshUrl);
+    if (g) g.href = (link.getAttribute("data-calendar-google") || "/") + details;
+    if (o) o.href = (link.getAttribute("data-calendar-outlook") || "/") + bodyParam;
+    if (i) i.href = link.getAttribute("data-calendar-ics") || "/";
+    sheet.showModal();
+    return true;
   }
 
   document.addEventListener("click", function (ev) {
     var target = ev.target;
     if (!(target instanceof Element)) return;
-    // A tap on the dimmed area around the sheet cancels it.
-    if (target.id === "confirm-sheet") {
+    // A tap on the dimmed area around a dialog cancels it.
+    if (target.id === "confirm-sheet" || target.id === "calendar-sheet") {
       target.close("cancel");
+      return;
+    }
+    if (target.closest("#calendar-sheet a")) {
+      var calDialog = document.getElementById("calendar-sheet");
+      if (calDialog && calDialog.open) calDialog.close();
+      return;
+    }
+    var calLink = target.closest("[data-calendar-ics]");
+    if (calLink && openCalendarSheet(calLink)) {
+      ev.preventDefault();
       return;
     }
     var submitButton = target.closest("button");
@@ -458,6 +556,15 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (!(form instanceof HTMLFormElement) || form.getAttribute("method") === "dialog") return;
+    var startInputs = form.querySelectorAll("[data-start-input]");
+    for (var s = 0; s < startInputs.length; s++) {
+      validateStartInput(startInputs[s]);
+      if (typeof startInputs[s].reportValidity === "function" && !startInputs[s].checkValidity()) {
+        ev.preventDefault();
+        startInputs[s].reportValidity();
+        return;
+      }
+    }
     var button = ev.submitter || (lastSubmitButton && lastSubmitButton.form === form ? lastSubmitButton : null);
     lastSubmitButton = null;
     var confirmed = form.hasAttribute("data-confirmed");
@@ -467,12 +574,59 @@
       return;
     }
     submitting = true;
+    // Submit post-redirect-get forms via fetch and replace the current history entry so
+    // back gestures never step through stale form submissions or /post sheets.
+    var method = (form.getAttribute("method") || "get").toLowerCase();
+    var action = form.getAttribute("action") || location.href;
+    if (method === "post" && window.fetch && action.indexOf("/signout") === -1 && action.indexOf("/you/end-all") === -1 && action.indexOf("/auth/") === -1) {
+      ev.preventDefault();
+      var body = new URLSearchParams(new FormData(form));
+      if (button && button.name) body.append(button.name, button.value || "");
+      if (button) {
+        button.disabled = true;
+        button.setAttribute("data-busy", "");
+      }
+      fetch(form.action, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin"
+      })
+        .then(function (res) {
+          return res.text().then(function (html) {
+            return { url: res.url, html: html };
+          });
+        })
+        .then(function (result) {
+          submitting = false;
+          if (!result || !result.html) return;
+          if (liveSource) {
+            liveSource.close();
+            liveSource = null;
+          }
+          var destPath = new URL(result.url, location.origin).pathname;
+          history.replaceState({ seshGuardInstalled: false }, "", destPath);
+          swap(result.html);
+          connectLive();
+          window.scrollTo(0, 0);
+        })
+        .catch(function () {
+          submitting = false;
+          form.submit();
+        });
+      return;
+    }
     // Disable after the form data is collected, to stop double taps without losing values.
     setTimeout(function () {
       if (!button) return;
       button.disabled = true;
       button.setAttribute("data-busy", "");
     }, 0);
+  });
+
+  window.addEventListener("popstate", function (ev) {
+    if (ev.state && ev.state.seshLogicalRedirect) {
+      location.replace(ev.state.seshLogicalRedirect);
+    }
   });
 
   // "close" does not bubble, so listen while it travels down.

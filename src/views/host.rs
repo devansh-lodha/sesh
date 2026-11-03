@@ -7,6 +7,7 @@
 use std::fmt::Write as _;
 
 use crate::domain::{ArrivalCode, HostPrompt, SeatId, SeatStatus, Sesh, Timestamp};
+use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page,
     share_button, time_tag,
@@ -43,10 +44,9 @@ pub fn render_host_screen(view: &HostView<'_>) -> String {
     render_badge(&mut html, view);
     if sesh.is_scheduled() {
         render_check_in(&mut html, sesh, now);
-    } else {
-        render_people(&mut html, sesh);
     }
-    render_manage(&mut html, sesh);
+    render_people(&mut html, sesh);
+    render_manage(&mut html, sesh, now);
 
     let share_text = if sesh.is_live() {
         format!(
@@ -211,6 +211,10 @@ fn render_people(html: &mut String, sesh: &Sesh) {
         let name = escape_html(seat.first_name.as_str());
         let seat_id = seat.id;
         let (sub, arrive_button) = match seat.status {
+            SeatStatus::OnTheWay { eta, .. } if sesh.is_scheduled() => (
+                format!("Reserved &middot; {eta} after start"),
+                String::new(),
+            ),
             SeatStatus::OnTheWay {
                 eta,
                 hold_expires_at,
@@ -235,28 +239,37 @@ fn render_people(html: &mut String, sesh: &Sesh) {
             ),
             "button button-plain button-small destructive",
         );
+        let block = confirmed_action(
+            &format!("/sesh/{id}/seats/{seat_id}/block"),
+            "Block",
+            &format!(
+                "Block {}? They will be removed and won't be able to join any sesh you host.",
+                seat.first_name.as_str()
+            ),
+            "button button-plain button-small destructive",
+        );
         let _ = write!(
             html,
-            r#"<li class="row"><span class="row-text"><span class="row-title">{name}</span><span class="row-sub">{sub}</span></span><span class="row-actions">{arrive_button}{remove}</span></li>"#
+            r#"<li class="row"><span class="row-text"><span class="row-title">{name}</span><span class="row-sub">{sub}</span></span><span class="row-actions">{arrive_button}{remove}{block}</span></li>"#
         );
     }
     html.push_str("</ul></section>");
 }
 
-fn render_manage(html: &mut String, sesh: &Sesh) {
+fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp) {
     let id = sesh.id;
     html.push_str(
         r#"<section class="section"><h2 class="section-title">Manage</h2><ul class="list">"#,
     );
 
+    let mut later = String::new();
+    for (minutes, label) in EXTENSIONS {
+        let _ = write!(
+            later,
+            r#"<form method="post" action="/sesh/{id}/extend"><input type="hidden" name="extra_mins" value="{minutes}"><button class="chip" type="submit">+{label}</button></form>"#
+        );
+    }
     if sesh.is_live() {
-        let mut later = String::new();
-        for (minutes, label) in EXTENSIONS {
-            let _ = write!(
-                later,
-                r#"<form method="post" action="/sesh/{id}/extend"><input type="hidden" name="extra_mins" value="{minutes}"><button class="chip" type="submit">+{label}</button></form>"#
-            );
-        }
         let _ = write!(
             html,
             r#"<li><details class="disclosure"><summary class="row row-button row-summary"><span class="row-label">Ends</span><span class="row-value">{end}</span></summary><div class="disclosure-body"><div class="chips">{later}</div><form class="inline-form" method="post" action="/sesh/{id}/end-time"><label class="field-label" for="end-time">Or end at</label><input id="end-time" type="time" name="end" required value="{end_input}"><button class="button button-glass button-small" type="submit">Set</button></form><p class="footnote">People holding a seat see the new time.</p></div></details></li>"#,
@@ -264,10 +277,17 @@ fn render_manage(html: &mut String, sesh: &Sesh) {
             end_input = sesh.end_at.format_ist_time_input()
         );
     } else {
+        let day = sesh.start_at.format_ist_day(now);
+        let min = now.format_ist_datetime_local();
+        let max = now.plus_mins(7 * 24 * 60).format_ist_datetime_local();
         let _ = write!(
             html,
-            r#"<li><a class="row row-button" href="/sesh/{id}/calendar.ics">{}Add to calendar</a></li>"#,
-            icon("calendar")
+            r#"<li><details class="disclosure"><summary class="row row-button row-summary"><span class="row-label">When</span><span class="row-value">{day} {start} to {end}</span></summary><div class="disclosure-body"><form class="stack" method="post" action="/sesh/{id}/schedule"><div class="field"><div class="field-head"><label class="field-label" for="schedule-start">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="schedule-start" type="datetime-local" name="start_at" required value="{start_input}" data-min="{min}" data-max="{max}" data-start-input></div><div class="field"><label class="field-label" for="schedule-end">End time</label><input id="schedule-end" type="time" name="end_time" required value="{end_input}"></div><button class="button button-prominent" type="submit">Save time</button></form><div class="chips">{later}</div><p class="footnote">People holding a seat see the new time.</p></div></details></li><li>{cal}</li>"#,
+            start = time_tag(sesh.start_at),
+            end = time_tag(sesh.end_at),
+            start_input = sesh.start_at.format_ist_datetime_local(),
+            end_input = sesh.end_at.format_ist_time_input(),
+            cal = calendar_action_link(sesh, "row row-button"),
         );
     }
 

@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
+use crate::views::assets;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, Tab, escape_html, icon, render_page, seats_pill, time_tag,
 };
@@ -34,7 +35,10 @@ pub struct BoardView<'a> {
 #[must_use]
 pub fn render_board_screen(view: &BoardView<'_>) -> String {
     let now = view.ctx.now;
-    let mut html = String::from(r#"<h1 class="large-title">Now</h1>"#);
+    let version = assets::version();
+    let mut html = format!(
+        r#"<div class="brand-header"><span class="brand-mark"><img class="brand-logo" src="/assets/icon.svg?v={version}" alt="" width="28" height="28"><span>Sesh</span></span><a class="pilot-pill" href="/you#feedback">Early pilot &middot; Feedback</a></div><h1 class="large-title">Now</h1>"#
+    );
 
     if let Some(activity) = render_activity(view, now) {
         html.push_str(&activity);
@@ -136,6 +140,17 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
     if let Some((sesh, seat)) = view.held {
         let desc = escape_html(sesh.description.as_str());
         return Some(match seat.status {
+            SeatStatus::OnTheWay { .. } if sesh.is_scheduled() => capsule(
+                "activity-live",
+                format!("/sesh/{}/on-the-way", sesh.id),
+                "clock",
+                format!("Seat reserved for {desc}"),
+                format!(
+                    "{} at {}",
+                    sesh.start_at.format_ist_day(now),
+                    time_tag(sesh.start_at)
+                ),
+            ),
             SeatStatus::OnTheWay {
                 hold_expires_at, ..
             } => capsule(
@@ -218,8 +233,10 @@ fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
 fn render_upcoming_row(out: &mut String, sesh: &Sesh, user_id: UserId, now: Timestamp) {
     let trailing = if sesh.host_id == user_id {
         String::from(r#"<span class="pill pill-own">Yours</span>"#)
+    } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
+        String::from(r#"<span class="pill pill-own">Your seat</span>"#)
     } else {
-        String::new()
+        seats_pill(sesh.seats_left())
     };
     let late = if sesh.is_late_night() {
         format!(
