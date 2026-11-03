@@ -12,7 +12,7 @@ Report the status of every testable statement in the spec. Change nothing.
 - Spec: `sesh_spec.md`, section "Expected behaviour". Each `- [x]` or `- [ ]` line is one statement.
 - Statement IDs: the list has no IDs. Number the lines E1, E2, ... in file order, counting both ticked and unticked lines. Use these IDs in the report.
 - Tests: integration tests in `tests/*.rs`, unit tests in `#[cfg(test)] mod tests` blocks under `src/`. Tests are named `<unit>_<condition>_<expected_outcome>` and do not cite statement IDs.
-- Test command, run once from the repo root: `cargo test`.
+- Test command, run once from the repo root: `cargo test`. If the build fails with `os error 1455` (paging file too small) or another out-of-memory error, rerun once as `cargo test -j 1`; that is a machine limit, not a red test.
 
 ## Steps
 
@@ -24,12 +24,14 @@ Report the status of every testable statement in the spec. Change nothing.
 4. Decide each result from the output:
    - red: any matched test is reported `FAILED`.
    - no test: no matched test.
-   - green: every matched test reported `ok`.
-5. Print one table, then at most three summary lines: counts of green, red and no test; any statement whose tick disagrees with its result (ticked but no test or red, unticked but green); and the first red or untested statement to work on.
+   - conflict: a matched test passes but its assert message states the opposite of the statement. Quote both.
+   - partial: tests pass but check only part of a statement with several promises. Name the unchecked part.
+   - green: every matched test reported `ok` and together they check the whole statement.
+5. Print one table, then at most three summary lines: counts per result; any statement whose tick disagrees with its result (ticked but no test, red, or conflict, unticked but green); and the first red or untested statement to work on.
 
 | ID | Statement | Tests | Result |
 |----|-----------|-------|--------|
-| E3 | An upcoming sesh cannot be joined until its host checks in. | domain_lifecycle::scheduled_sesh_allows_reserving_a_seat_and_notifies_when_host_checks_in | green |
+| E4 | A host cannot check in more than 10 minutes early. | domain_lifecycle::check_in_before_the_window_opens_is_rejected, http_flows::early_check_in_is_refused_with_a_reason | green |
 
 Shorten long statements to about ten words. Write tests as `file::test_name`.
 
