@@ -4,7 +4,6 @@
 //! sending notifications. The file carries only what the board already shows.
 
 use crate::domain::{Sesh, Timestamp};
-use crate::views::layout::{encode_query_value, escape_html, icon};
 
 /// Longest content line before folding, in bytes (RFC 5545 section 3.1).
 const MAX_LINE_BYTES: usize = 75;
@@ -66,30 +65,6 @@ pub fn render_calendar(
         fold_line(line, &mut out);
     }
     out
-}
-
-/// Renders an "Add to calendar" control that opens a cross-platform calendar picker popup
-/// (Google Calendar, Outlook, or Apple/device `.ics`), while falling back to the `.ics` link
-/// when scripts are off.
-#[must_use]
-pub fn calendar_action_link(sesh: &Sesh, class: &str) -> String {
-    let id = sesh.id;
-    let start_utc = sesh.start_at.format_utc_ics();
-    let end_utc = sesh.end_at.format_utc_ics();
-    let title_q = encode_query_value(sesh.description.as_str());
-    let place_q = encode_query_value(sesh.place.as_str());
-    let google = format!(
-        "https://calendar.google.com/calendar/render?action=TEMPLATE&text={title_q}&dates={start_utc}%2F{end_utc}&location={place_q}"
-    );
-    let outlook = format!(
-        "https://outlook.office.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject={title_q}&startdt={start_utc}&enddt={end_utc}&location={place_q}"
-    );
-    format!(
-        r#"<a class="{class}" href="/sesh/{id}/calendar.ics" data-calendar-ics="/sesh/{id}/calendar.ics" data-calendar-google="{}" data-calendar-outlook="{}">{}Add to calendar</a>"#,
-        escape_html(&google),
-        escape_html(&outlook),
-        icon("calendar")
-    )
 }
 
 /// Escapes text values: backslash, semicolon, comma, and newlines.

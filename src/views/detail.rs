@@ -3,7 +3,6 @@
 use std::fmt::Write as _;
 
 use crate::domain::Sesh;
-use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, render_page, share_button, time_tag,
 };
@@ -166,15 +165,6 @@ fn seat_summary(sesh: &Sesh) -> String {
 fn render_action(view: &DetailView<'_>) -> String {
     let sesh = view.sesh;
     let id = sesh.id;
-    let calendar = if sesh.is_scheduled() {
-        format!(
-            r#"<div class="section">{}{}</div>"#,
-            calendar_action_link(sesh, "button button-glass button-large"),
-            r#"<p class="footnote">Your calendar reminds you 10 minutes before the start.</p>"#
-        )
-    } else {
-        String::new()
-    };
     match view.join {
         JoinState::Open { switching_from } => {
             let switch_note = switching_from.map_or_else(String::new, |other| {
@@ -190,34 +180,22 @@ fn render_action(view: &DetailView<'_>) -> String {
                     r#"<form method="post" action="/sesh/{id}/join"><input type="hidden" name="eta" value="{minutes}"><button class="button button-prominent" type="submit" aria-label="{minutes} minutes"><span class="eta-number">{minutes}</span><span class="eta-unit">min</span></button></form>"#
                 );
             }
-            let (heading, note) = if sesh.is_scheduled() {
-                (
-                    "Reserve a seat (how soon after start you'll arrive)",
-                    format!(
-                        "Tapping reserves your seat until 15 minutes after the start and shows you the host's first name.{switch_note}"
-                    ),
-                )
-            } else {
-                (
-                    "How soon can you get there?",
-                    format!(
-                        "Tapping holds your seat for 15 minutes and shows you the host's first name and how to find them.{switch_note}"
-                    ),
-                )
-            };
             format!(
-                r#"<section class="section"><h2 class="section-title">{heading}</h2><div class="eta-buttons">{buttons}</div><p class="footnote">{note}</p></section>{calendar}"#
+                r#"<section class="section"><h2 class="section-title">How soon can you get there?</h2><div class="eta-buttons">{buttons}</div><p class="footnote">Tapping holds your seat for 15 minutes and shows you the host's first name and how to find them.{switch_note}</p></section>"#
             )
         }
-        JoinState::Full => format!(
-            r#"<p class="callout">Every seat is taken. If someone leaves, a seat opens up here.</p>{calendar}"#
+        JoinState::Full => String::from(
+            r#"<p class="callout">Every seat is taken. If someone leaves, a seat opens up here.</p>"#,
         ),
-        JoinState::Upcoming => calendar,
+        JoinState::Upcoming => format!(
+            r#"<section class="section"><a class="button button-glass button-large" href="/sesh/{id}/calendar.ics">{}Add to calendar</a><p class="footnote">Your calendar reminds you 10 minutes before. You can join once the host checks in at the spot.</p></section>"#,
+            icon("calendar")
+        ),
         JoinState::Removed => String::from(
             r#"<p class="callout">The host removed you from this sesh, so you can't rejoin it.</p>"#,
         ),
         JoinState::HostingLive { hosted } => format!(
-            r#"<p class="callout">You're hosting <a href="/sesh/{}/host">{}</a> right now. End it to join another sesh.</p>{calendar}"#,
+            r#"<p class="callout">You're hosting <a href="/sesh/{}/host">{}</a> right now. End it to join another sesh.</p>"#,
             hosted.id,
             escape_html(hosted.description.as_str())
         ),

@@ -33,17 +33,8 @@ const CLOCK_SKEW_SECS: u64 = 60;
 /// Cookie that carries one Google sign-in round trip.
 pub const SIGN_IN_FLOW_COOKIE: &str = "sesh_google";
 
-/// Cookie that remembers a chosen display name on this device across sign-ins.
-pub const CUSTOM_NAME_COOKIE: &str = "sesh_name";
-
-/// Cookie that carries the verified Google profile photo URL for the active session.
-pub const PICTURE_COOKIE: &str = "sesh_pic";
-
 /// How long a Google sign-in round trip may take (10 minutes).
 pub const SIGN_IN_FLOW_SECS: u64 = 600;
-
-/// How long a chosen display name is remembered on this device (1 year).
-const CUSTOM_NAME_MAX_AGE_SECS: u64 = 31_536_000;
 
 /// Ephemeral authenticated session extracted from the HMAC-signed cookie.
 /// Contains only the opaque [`UserId`] and [`FirstName`]; never contains an email address.
@@ -54,8 +45,6 @@ pub struct AuthSession {
     pub user_id: UserId,
     /// Validated first name.
     pub first_name: FirstName,
-    /// Optional Google profile avatar URL.
-    pub picture: Option<String>,
 }
 
 impl AuthSession {
@@ -78,7 +67,6 @@ impl AuthSession {
         Ok(Self {
             user_id,
             first_name,
-            picture: None,
         })
     }
 
@@ -92,112 +80,7 @@ impl AuthSession {
         Self {
             user_id,
             first_name,
-            picture: account.picture.clone(),
         }
-    }
-
-    /// Replaces the display name on this session.
-    #[must_use]
-    pub fn with_first_name(self, first_name: FirstName) -> Self {
-        Self { first_name, ..self }
-    }
-
-    /// Serializes and signs a device-level custom display name cookie bound to `user_id`.
-    #[must_use]
-    pub fn custom_name_cookie_header(&self, secret: &[u8; 32], mode: RunMode) -> String {
-        let payload = format!(
-            "{}.{}",
-            self.user_id.to_hex(),
-            encode_hex(self.first_name.as_str().as_bytes())
-        );
-        let sig_hex = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
-        format!(
-            "{CUSTOM_NAME_COOKIE}={payload}.{sig_hex}; Path=/; HttpOnly; SameSite=Lax; Max-Age={CUSTOM_NAME_MAX_AGE_SECS}{}",
-            secure_attribute(mode)
-        )
-    }
-
-    /// Reads a signed custom display name for `user_id` from request headers, if present.
-    #[must_use]
-    pub fn custom_name_from_headers(
-        headers: &HeaderMap,
-        user_id: UserId,
-        secret: &[u8; 32],
-    ) -> Option<FirstName> {
-        let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
-        let token = cookie_header.split(';').find_map(|part| {
-            part.trim()
-                .strip_prefix(CUSTOM_NAME_COOKIE)?
-                .strip_prefix('=')
-        })?;
-        let mut parts = token.split('.');
-        let (Some(uid_hex), Some(name_hex), Some(sig_hex), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return None;
-        };
-        let payload = format!("{uid_hex}.{name_hex}");
-        let expected_sig = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
-        if !constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes()) {
-            return None;
-        }
-        if UserId::from_hex(uid_hex)? != user_id {
-            return None;
-        }
-        let name_str = String::from_utf8(decode_hex(name_hex)?).ok()?;
-        FirstName::try_new(&name_str).ok()
-    }
-
-    /// Serializes and signs the Google profile avatar cookie for this session.
-    #[must_use]
-    pub fn picture_cookie_header(&self, secret: &[u8; 32], mode: RunMode) -> String {
-        let Some(pic) = self.picture.as_deref() else {
-            return Self::clear_picture_cookie_header(mode);
-        };
-        let payload = format!("{}.{}", self.user_id.to_hex(), encode_hex(pic.as_bytes()));
-        let sig_hex = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
-        format!(
-            "{PICTURE_COOKIE}={payload}.{sig_hex}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_MAX_AGE_SECS}{}",
-            secure_attribute(mode)
-        )
-    }
-
-    /// Returns a `Set-Cookie` header value that clears the profile photo cookie.
-    #[must_use]
-    pub fn clear_picture_cookie_header(mode: RunMode) -> String {
-        format!(
-            "{PICTURE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
-            secure_attribute(mode)
-        )
-    }
-
-    /// Reads a signed Google profile photo URL for `user_id` from request headers, if present.
-    #[must_use]
-    pub fn picture_from_headers(
-        headers: &HeaderMap,
-        user_id: UserId,
-        secret: &[u8; 32],
-    ) -> Option<String> {
-        let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
-        let token = cookie_header
-            .split(';')
-            .find_map(|part| part.trim().strip_prefix(PICTURE_COOKIE)?.strip_prefix('='))?;
-        let mut parts = token.split('.');
-        let (Some(uid_hex), Some(pic_hex), Some(sig_hex), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return None;
-        };
-        let payload = format!("{uid_hex}.{pic_hex}");
-        let expected_sig = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
-        if !constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes()) {
-            return None;
-        }
-        if UserId::from_hex(uid_hex)? != user_id {
-            return None;
-        }
-        let url = String::from_utf8(decode_hex(pic_hex)?).ok()?;
-        url.starts_with("https://").then_some(url)
     }
 
     /// Serializes and signs the session into an `HttpOnly` `Set-Cookie` header value.
@@ -238,9 +121,7 @@ impl AuthSession {
                 .strip_prefix(SESSION_COOKIE_NAME)
                 .and_then(|rest| rest.strip_prefix('='))
             {
-                let mut session = Self::verify_token(val, secret, now)?;
-                session.picture = Self::picture_from_headers(headers, session.user_id, secret);
-                return Some(session);
+                return Self::verify_token(val, secret, now);
             }
         }
         None
@@ -275,7 +156,6 @@ impl AuthSession {
         Some(Self {
             user_id,
             first_name,
-            picture: None,
         })
     }
 }

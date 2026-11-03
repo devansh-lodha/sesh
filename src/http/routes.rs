@@ -16,8 +16,8 @@ use tower_http::trace::TraceLayer;
 
 use crate::config::RunMode;
 use crate::domain::{
-    ArrivalCode, BoardMutation, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote,
-    FirstName, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, Place, PostSeshInput,
+    SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
@@ -34,9 +34,9 @@ use crate::views::on_way::OnTheWayView;
 use crate::views::post::{PostFormValues, StartChoice};
 use crate::views::you::YouView;
 
-/// Scripts, styles, images, and connections come only from Sesh itself (plus Google profile
-/// avatars); the page cannot be framed and forms can only post back to Sesh.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/// Scripts, styles, images, and connections come only from Sesh itself; the page cannot be
+/// framed and forms can only post back to Sesh.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// Cookie remembering that this browser has seen the "How Sesh works" screen.
 const WELCOMED_COOKIE: &str = "sesh_welcomed";
@@ -66,10 +66,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/signout", post(post_signout))
         .route("/", get(get_board))
         .route("/you", get(get_you))
-        .route("/you/name", post(post_change_name))
         .route("/you/theme", post(post_theme))
-        .route("/you/unblock", post(post_unblock_user))
-        .route("/you/feedback", post(post_feedback))
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
         .route("/post", get(get_post_form).post(post_create_sesh))
@@ -95,13 +92,8 @@ pub fn build_router(state: AppState) -> Router {
             "/sesh/{id}/seats/{seat_id}/remove",
             post(post_host_remove_seat),
         )
-        .route(
-            "/sesh/{id}/seats/{seat_id}/block",
-            post(post_host_block_seat),
-        )
         .route("/sesh/{id}/extend", post(post_extend_sesh))
         .route("/sesh/{id}/end-time", post(post_end_time))
-        .route("/sesh/{id}/schedule", post(post_schedule_sesh))
         .route("/sesh/{id}/edit", post(post_edit_sesh))
         .route("/sesh/{id}/end", post(post_end_sesh))
         .fallback(not_found)
@@ -181,32 +173,6 @@ struct DevSignInForm {
 struct ThemeForm {
     #[serde(default)]
     theme: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct NameForm {
-    #[serde(default)]
-    first_name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct UnblockForm {
-    #[serde(default)]
-    user_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct FeedbackForm {
-    #[serde(default)]
-    message: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct ScheduleSeshForm {
-    #[serde(default)]
-    start_at: String,
-    #[serde(default)]
-    end_time: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -456,22 +422,13 @@ async fn get_google_callback(
         }
     };
 
-    let mut session = AuthSession::from_google(&account, &config.hmac_secret);
-    if let Some(custom_name) =
-        AuthSession::custom_name_from_headers(&headers, session.user_id, &config.hmac_secret)
-    {
-        session = session.with_first_name(custom_name);
-    }
+    let session = AuthSession::from_google(&account, &config.hmac_secret);
     (
         StatusCode::SEE_OTHER,
         AppendHeaders([
             (
                 header::SET_COOKIE,
                 session.to_set_cookie_header(&config.hmac_secret, now, config.mode),
-            ),
-            (
-                header::SET_COOKIE,
-                session.picture_cookie_header(&config.hmac_secret, config.mode),
             ),
             (
                 header::SET_COOKIE,
@@ -546,10 +503,6 @@ fn signed_out(mode: RunMode) -> Response {
         StatusCode::SEE_OTHER,
         AppendHeaders([
             (header::SET_COOKIE, AuthSession::clear_cookie_header(mode)),
-            (
-                header::SET_COOKIE,
-                AuthSession::clear_picture_cookie_header(mode),
-            ),
             (header::LOCATION, String::from("/signin")),
         ]),
     )
@@ -651,9 +604,7 @@ async fn get_board(
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
             views::board::render_board_screen(&BoardView {
-                ctx: PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                ctx: PageContext::new(now, version, &notices).with_theme(theme),
                 user_id: session.user_id,
                 query: &query.q,
                 live: &live,
@@ -684,119 +635,15 @@ async fn get_you(
             let notices = board.take_notices(session.user_id);
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
-            let blocked = board.blocked_by(session.user_id);
             views::you::render_you_screen(&YouView {
-                ctx: PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                ctx: PageContext::new(now, version, &notices).with_theme(theme),
                 first_name: &session.first_name,
                 hosted: &hosted,
                 held,
-                blocked,
             })
         })
         .await?;
     Ok(Html(html))
-}
-
-async fn post_change_name(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Form(form): Form<NameForm>,
-) -> Result<Response, AppError> {
-    let now = Timestamp::now();
-    let trimmed = form.first_name.trim();
-    if trimmed.contains(char::is_whitespace) {
-        return explain_failure(
-            &state,
-            &session,
-            now,
-            "Couldn't update name",
-            AppError::Validation(String::from("display name must be a single word")),
-            "/you",
-        );
-    }
-    let first_name = match FirstName::try_new(trimmed) {
-        Ok(name) => name,
-        Err(err) => {
-            return explain_failure(&state, &session, now, "Couldn't update name", err, "/you");
-        }
-    };
-
-    let updated = session.clone().with_first_name(first_name.clone());
-    state
-        .act(now, |board| {
-            let mutation = board.rename_user(session.user_id, &first_name);
-            board.push_flash(
-                session.user_id,
-                now,
-                "Display name updated",
-                &format!("Now showing as {}.", updated.first_name),
-            );
-            Ok(((), mutation))
-        })
-        .await?;
-
-    let config = state.config();
-    Ok((
-        StatusCode::SEE_OTHER,
-        AppendHeaders([
-            (
-                header::SET_COOKIE,
-                updated.to_set_cookie_header(&config.hmac_secret, now, config.mode),
-            ),
-            (
-                header::SET_COOKIE,
-                updated.custom_name_cookie_header(&config.hmac_secret, config.mode),
-            ),
-            (header::LOCATION, String::from("/you")),
-        ]),
-    )
-        .into_response())
-}
-
-async fn post_unblock_user(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Form(form): Form<UnblockForm>,
-) -> Result<Response, AppError> {
-    let now = Timestamp::now();
-    if let Some(target_id) = UserId::from_hex(form.user_id.trim()) {
-        state
-            .act(now, |board| {
-                let mutation = board.unblock_user(session.user_id, target_id);
-                Ok(((), mutation))
-            })
-            .await?;
-    }
-    Ok(Redirect::to("/you").into_response())
-}
-
-async fn post_feedback(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Form(form): Form<FeedbackForm>,
-) -> Result<Response, AppError> {
-    let now = Timestamp::now();
-    let message = match FeedbackMessage::try_new(&form.message) {
-        Ok(msg) => msg,
-        Err(err) => {
-            return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
-        }
-    };
-    state
-        .act(now, |board| {
-            board.submit_feedback(session.first_name.clone(), &message, now);
-            board.push_flash(
-                session.user_id,
-                now,
-                "Thanks for the feedback",
-                "Your note was saved for the Sesh team.",
-            );
-            Ok(((), BoardMutation::default()))
-        })
-        .await?;
-    Ok(Redirect::to("/you").into_response())
 }
 
 async fn get_post_form(
@@ -811,9 +658,7 @@ async fn get_post_form(
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             views::post::render_post_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                PageContext::new(now, version, &notices).with_theme(theme),
                 &PostFormValues::defaults(now),
                 None,
             )
@@ -839,17 +684,11 @@ fn parse_post(
         }
         StartChoice::Now => None,
     };
-    let effective_start = start_at.unwrap_or(now);
+    let effective_start = start_at.filter(|start| *start > now).unwrap_or(now);
     let end_at = if values.until == "other" {
-        let parsed_end = effective_start
+        effective_start
             .next_ist_clock_time(&values.end_time)?
-            .round_to_minutes(5);
-        if parsed_end.secs_since(effective_start) > MAX_DURATION_MINS.saturating_mul(60) {
-            return Err(AppError::Validation(String::from(
-                "a sesh can last up to 12 hours (make sure end time is after start time)",
-            )));
-        }
-        parsed_end
+            .round_to_minutes(5)
     } else {
         let minutes: u64 = values.until.trim().parse().map_err(|_parse_err| {
             AppError::Validation(String::from("choose when the sesh ends"))
@@ -900,9 +739,7 @@ async fn post_create_sesh(
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             views::post::render_post_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                PageContext::new(now, version, &notices).with_theme(theme),
                 &values,
                 Some(&message),
             )
@@ -943,9 +780,10 @@ async fn get_sesh_detail(
             let Some(sesh) = board.get_sesh(sesh_id) else {
                 return Redirect::to("/").into_response();
             };
-            let join = if sesh.removed.contains(&user_id) || board.is_blocked(sesh.host_id, user_id)
-            {
+            let join = if sesh.removed.contains(&user_id) {
                 JoinState::Removed
+            } else if sesh.is_scheduled() {
+                JoinState::Upcoming
             } else if let Some(hosted) = board.live_sesh_hosted_by(user_id) {
                 JoinState::HostingLive { hosted }
             } else if sesh.is_full() {
@@ -956,9 +794,7 @@ async fn get_sesh_detail(
                 }
             };
             Html(views::detail::render_detail_screen(&DetailView {
-                ctx: PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                ctx: PageContext::new(now, version, &notices).with_theme(theme),
                 sesh,
                 join,
             }))
@@ -1026,9 +862,7 @@ async fn get_checkin_screen(
                 return Redirect::to("/").into_response();
             };
             Html(views::checkin::render_checkin_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                PageContext::new(now, version, &notices).with_theme(theme),
                 sesh,
             ))
             .into_response()
@@ -1063,9 +897,7 @@ async fn get_host_screen(
             };
             let codes = sesh.current_arrival_codes(board.hmac_secret(), now);
             Html(views::host::render_host_screen(&HostView {
-                ctx: PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                ctx: PageContext::new(now, version, &notices).with_theme(theme),
                 sesh,
                 codes: &codes,
             }))
@@ -1109,9 +941,7 @@ async fn get_on_the_way_screen(
                 return Redirect::to(&format!("/sesh/{sesh_id}")).into_response();
             };
             Html(views::on_way::render_on_the_way_screen(&OnTheWayView {
-                ctx: PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                ctx: PageContext::new(now, version, &notices).with_theme(theme),
                 sesh,
                 seat,
             }))
@@ -1152,9 +982,7 @@ async fn get_in_sesh_screen(
                 return Redirect::to("/").into_response();
             };
             Html(views::in_sesh::render_in_sesh_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                PageContext::new(now, version, &notices).with_theme(theme),
                 sesh,
             ))
             .into_response()
@@ -1389,70 +1217,6 @@ async fn post_host_remove_seat(
     match outcome {
         Ok(()) => Ok(Redirect::to(&back).into_response()),
         Err(err) => explain_failure(&state, &session, now, "Couldn't remove them", err, &back),
-    }
-}
-
-async fn post_host_block_seat(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Path((id, seat_raw)): Path<(u64, u64)>,
-) -> Result<Response, AppError> {
-    let sesh_id = SeshId::new(id);
-    let seat_id = SeatId::new(seat_raw);
-    let now = Timestamp::now();
-    let outcome = state
-        .act(now, |board| {
-            board
-                .block_seat_holder(sesh_id, session.user_id, seat_id, now)
-                .map(|mutation| ((), mutation))
-        })
-        .await;
-    let back = format!("/sesh/{sesh_id}/host");
-    match outcome {
-        Ok(()) => Ok(Redirect::to(&back).into_response()),
-        Err(err) => explain_failure(&state, &session, now, "Couldn't block them", err, &back),
-    }
-}
-
-async fn post_schedule_sesh(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Path(id): Path<u64>,
-    Form(form): Form<ScheduleSeshForm>,
-) -> Result<Response, AppError> {
-    let sesh_id = SeshId::new(id);
-    let now = Timestamp::now();
-    let parsed = Timestamp::parse_ist_datetime_local(&form.start_at)
-        .map(|s| s.round_to_minutes(5))
-        .and_then(|start_at| {
-            let end_at = start_at
-                .next_ist_clock_time(&form.end_time)?
-                .round_to_minutes(5);
-            Ok((start_at, end_at))
-        });
-    let outcome = match parsed {
-        Ok((start_at, end_at)) => {
-            state
-                .act(now, |board| {
-                    board
-                        .reschedule_sesh(sesh_id, session.user_id, start_at, end_at, now)
-                        .map(|mutation| ((), mutation))
-                })
-                .await
-        }
-        Err(err) => Err(err),
-    };
-    let back = format!("/sesh/{sesh_id}/host");
-    match outcome {
-        Ok(()) => Ok(Redirect::to(&back).into_response()),
-        Err(err) => explain_failure(
-            &state,
-            &session,
-            now,
-            "Couldn't change the time",
-            err,
-            &back,
-        ),
     }
 }
 

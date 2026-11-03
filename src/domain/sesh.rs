@@ -205,9 +205,8 @@ impl Sesh {
     /// Returns `true` if any part of the sesh falls in late-night hours in IST (22:00 to 06:00).
     #[must_use]
     pub fn is_late_night(&self) -> bool {
-        let last_active = self.end_at.minus_secs(1).max(self.start_at);
         self.start_at.is_late_night_ist()
-            || last_active.is_late_night_ist()
+            || self.end_at.is_late_night_ist()
             || self.start_at.next_ist_late_night_start().as_secs() < self.end_at.as_secs()
     }
 

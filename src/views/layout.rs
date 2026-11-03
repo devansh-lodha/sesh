@@ -54,8 +54,6 @@ pub struct PageContext<'a> {
     pub notices: &'a [Notice],
     /// Light, dark, or follow the system.
     pub theme: Theme,
-    /// Optional Google profile photo URL for the signed-in person.
-    pub avatar_url: Option<&'a str>,
 }
 
 impl<'a> PageContext<'a> {
@@ -67,7 +65,6 @@ impl<'a> PageContext<'a> {
             version,
             notices,
             theme: Theme::System,
-            avatar_url: None,
         }
     }
 
@@ -75,12 +72,6 @@ impl<'a> PageContext<'a> {
     #[must_use]
     pub const fn with_theme(self, theme: Theme) -> Self {
         Self { theme, ..self }
-    }
-
-    /// Sets the viewer's Google profile avatar URL, when available.
-    #[must_use]
-    pub const fn with_avatar(self, avatar_url: Option<&'a str>) -> Self {
-        Self { avatar_url, ..self }
     }
 }
 
@@ -314,7 +305,7 @@ pub fn render_page(page: &Page<'_>) -> String {
         Chrome::Sheet { .. } => "chrome-sheet",
         Chrome::Hidden => "chrome-hidden",
     };
-    let (top, bottom) = render_chrome(page.chrome, &title, page.ctx.avatar_url);
+    let (top, bottom) = render_chrome(page.chrome, &title);
     let notices = render_notices(page.ctx.notices);
 
     format!(
@@ -352,20 +343,6 @@ pub fn render_page(page: &Page<'_>) -> String {
 </div>
 </form>
 </dialog>
-<dialog id="calendar-sheet" class="confirm glass" aria-labelledby="calendar-title">
-<div class="confirm-body">
-<p id="calendar-title" class="confirm-title">Add to calendar</p>
-<p class="confirm-message">Pick your calendar app for a 10-minute reminder.</p>
-<div class="calendar-choices">
-<a id="calendar-google" class="button button-prominent button-large" href="/" target="_blank" rel="noopener noreferrer">Google Calendar</a>
-<a id="calendar-outlook" class="button button-glass button-large" href="/" target="_blank" rel="noopener noreferrer">Outlook Calendar</a>
-<a id="calendar-ics" class="button button-glass button-large" href="/">Apple / Device Calendar (.ics)</a>
-</div>
-<form method="dialog" class="calendar-close">
-<button class="button button-plain button-large" value="cancel">Cancel</button>
-</form>
-</div>
-</dialog>
 </body>
 </html>"#,
         theme_name = theme.as_str(),
@@ -377,7 +354,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 }
 
 /// Returns the floating controls above and below the page content.
-fn render_chrome(chrome: Chrome<'_>, title: &str, avatar_url: Option<&str>) -> (String, String) {
+fn render_chrome(chrome: Chrome<'_>, title: &str) -> (String, String) {
     match chrome {
         Chrome::Tabs {
             current,
@@ -398,19 +375,10 @@ fn render_chrome(chrome: Chrome<'_>, title: &str, avatar_url: Option<&str>) -> (
             } else {
                 ""
             };
-            let you_icon = avatar_url.map_or_else(
-                || icon("person"),
-                |url| {
-                    format!(
-                        r#"<img class="tab-avatar" src="{}" alt="" width="26" height="26" referrerpolicy="no-referrer">"#,
-                        escape_html(url)
-                    )
-                },
-            );
-            let version = assets::version();
             let bottom = format!(
-                r#"<nav class="tabbar" aria-label="Sections"><a class="tabbar-brand" href="/"><img class="tabbar-logo" src="/assets/icon.svg?v={version}" alt="" width="30" height="30"><span>Sesh</span></a><div class="tabbar-tabs glass"><a class="tab" href="/"{now_current}>{now_icon}<span>Now</span></a><a class="tab" href="/you"{you_current}>{you_icon}<span>You</span>{dot}</a></div><a class="tabbar-action glass glass-tint" href="/post" aria-label="Post a sesh">{plus}<span class="tabbar-action-label">Post a sesh</span></a></nav>"#,
+                r#"<nav class="tabbar" aria-label="Sections"><div class="tabbar-tabs glass"><a class="tab" href="/"{now_current}>{now_icon}<span>Now</span></a><a class="tab" href="/you"{you_current}>{you_icon}<span>You</span>{dot}</a></div><a class="tabbar-action glass glass-tint" href="/post" aria-label="Post a sesh">{plus}</a></nav>"#,
                 now_icon = icon("now"),
+                you_icon = icon("person"),
                 plus = icon("plus")
             );
             (edge_top(title), bottom)

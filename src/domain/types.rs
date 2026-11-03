@@ -21,9 +21,6 @@ pub const MAX_FINDER_NOTE_CHARS: usize = 60;
 /// Maximum allowed characters in a place string.
 pub const MAX_PLACE_CHARS: usize = 80;
 
-/// Maximum allowed characters in an early-pilot feedback note.
-pub const MAX_FEEDBACK_CHARS: usize = 500;
-
 /// Fewest seats a sesh with a limit can offer.
 pub const MIN_SEATS: u8 = 1;
 
@@ -750,86 +747,6 @@ pub struct Notice {
 
 /// Lifetime of an unseen notice before it is deleted (1 hour).
 pub const NOTICE_TTL_SECS: u64 = 3_600;
-
-/// Validated feedback message submitted by an early campus user (1 to 500 characters).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FeedbackMessage(String);
-
-impl FeedbackMessage {
-    /// Validates and constructs a feedback message.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AppError::Validation`] if empty or longer than 500 characters.
-    pub fn try_new(raw: &str) -> Result<Self, AppError> {
-        let trimmed = raw.trim();
-        let count = trimmed.chars().count();
-        if count == 0 {
-            return Err(AppError::Validation(String::from(
-                "write a short note before sending feedback",
-            )));
-        }
-        if count > MAX_FEEDBACK_CHARS {
-            return Err(AppError::Validation(String::from(
-                "feedback cannot exceed 500 characters",
-            )));
-        }
-        Ok(Self(trimmed.to_owned()))
-    }
-
-    /// Returns the feedback message slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl FromStr for FeedbackMessage {
-    type Err = AppError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::try_new(s)
-    }
-}
-
-impl fmt::Display for FeedbackMessage {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// A person blocked by a host from joining any of that host's seshes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BlockedPerson {
-    /// Opaque identifier of the blocked person.
-    pub user_id: UserId,
-    /// First name as seen when they were blocked, so the host can manage their block list.
-    pub first_name: FirstName,
-}
-
-impl BlockedPerson {
-    /// Creates a blocked person record.
-    #[must_use]
-    pub const fn new(user_id: UserId, first_name: FirstName) -> Self {
-        Self {
-            user_id,
-            first_name,
-        }
-    }
-}
-
-/// One feedback item submitted during the campus pilot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct FeedbackEntry {
-    /// Timestamp when the feedback was sent.
-    pub created_at: Timestamp,
-    /// First name of the person who sent it.
-    pub first_name: FirstName,
-    /// Feedback text.
-    pub message: String,
-}
 
 /// Computes RFC 2104 HMAC-SHA256 in pure safe Rust using `sha2::Sha256`.
 #[must_use]
