@@ -1,17 +1,18 @@
-//! Screen 2: the Now tab, with the viewer's most urgent item, then live and upcoming seshes.
+//! Screen 2: the board, the home screen, with the viewer's most urgent item, then live and
+//! upcoming seshes.
 
 use std::fmt::Write as _;
 
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
 use crate::views::assets;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Tab, escape_html, icon, render_page, seats_pill, time_tag,
+    Chrome, Live, Page, PageContext, escape_html, icon, render_page, seats_pill, time_tag,
 };
 
 /// Search appears once the board holds more seshes than fit on one screen.
 const SEARCH_THRESHOLD: usize = 5;
 
-/// Everything the Now tab shows to one person.
+/// Everything the board shows to one person.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BoardView<'a> {
@@ -31,13 +32,14 @@ pub struct BoardView<'a> {
     pub held: Option<(&'a Sesh, &'a Seat)>,
 }
 
-/// Renders the Now tab.
+/// Renders the board.
 #[must_use]
 pub fn render_board_screen(view: &BoardView<'_>) -> String {
     let now = view.ctx.now;
     let version = assets::version();
+    let you_button = render_you_button(view);
     let mut html = format!(
-        r#"<div class="brand-header"><span class="brand-mark"><img class="brand-logo" src="/assets/icon.svg?v={version}" alt="" width="28" height="28"><span>Sesh</span></span><a class="pilot-pill" href="/you#feedback">Early pilot &middot; Feedback</a></div><h1 class="large-title">Now</h1>"#
+        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1><a class="pilot-pill" href="/you#feedback"><span class="pilot-pill-lead">Early pilot &middot;&nbsp;</span>Feedback</a>{you_button}</div>"#
     );
 
     if let Some(activity) = render_activity(view, now) {
@@ -89,17 +91,36 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str("</ul></section>");
     }
 
-    let you_active = !view.hosted.is_empty() || view.held.is_some();
     render_page(&Page::new(
-        "Now",
-        Chrome::Tabs {
-            current: Tab::Now,
-            you_has_activity: you_active,
-        },
+        "Sesh",
+        Chrome::Home,
         Live::Board,
         view.ctx,
         &html,
     ))
+}
+
+/// The way into You: the viewer's photo when Google gave one, with a dot while they host
+/// or hold a seat, since You lists those.
+fn render_you_button(view: &BoardView<'_>) -> String {
+    let face = view.ctx.avatar_url.map_or_else(
+        || icon("person"),
+        |url| {
+            format!(
+                r#"<img class="you-avatar" src="{}" alt="" width="32" height="32" referrerpolicy="no-referrer">"#,
+                escape_html(url)
+            )
+        },
+    );
+    let (dot, label) = if !view.hosted.is_empty() || view.held.is_some() {
+        (
+            r#"<span class="you-dot" aria-hidden="true"></span>"#,
+            "You, something active",
+        )
+    } else {
+        ("", "You")
+    };
+    format!(r#"<a class="you-button glass" href="/you" aria-label="{label}">{face}{dot}</a>"#)
 }
 
 /// The one thing that needs the viewer most right now, shaped like a Live Activity.

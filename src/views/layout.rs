@@ -84,27 +84,13 @@ impl<'a> PageContext<'a> {
     }
 }
 
-/// The two top-level sections in the tab bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Tab {
-    /// What is happening on campus.
-    Now,
-    /// The viewer's own seshes, seat, and settings.
-    You,
-}
-
 /// How the page is framed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Chrome<'a> {
-    /// A top-level section: large title in the page, floating tab bar and Post button.
-    Tabs {
-        /// Which tab is current.
-        current: Tab,
-        /// Whether the You tab shows a dot for something active.
-        you_has_activity: bool,
-    },
+    /// The single top-level screen: large title in the page and a floating Post button.
+    /// Everything else, You included, is reached from it and leads back to it.
+    Home,
     /// A screen one level down: a floating glass back button, plus optional trailing
     /// controls (trusted HTML).
     Back {
@@ -309,13 +295,19 @@ pub fn render_page(page: &Page<'_>) -> String {
         Theme::Dark => "dark",
     };
     let chrome_class = match page.chrome {
-        Chrome::Tabs { .. } => "chrome-tabs",
+        Chrome::Home => "chrome-home",
         Chrome::Back { .. } => "chrome-back",
         Chrome::Sheet { .. } => "chrome-sheet",
         Chrome::Hidden => "chrome-hidden",
     };
-    let (top, bottom) = render_chrome(page.chrome, &title, page.ctx.avatar_url);
+    let (top, bottom) = render_chrome(page.chrome, &title);
     let notices = render_notices(page.ctx.notices);
+    // The home screen is named after the app, so it would otherwise read "Sesh - Sesh".
+    let document_title = if page.title == "Sesh" {
+        title
+    } else {
+        format!("{title} - Sesh")
+    };
 
     format!(
         r#"<!DOCTYPE html>
@@ -328,7 +320,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sesh">
-<title>{title} - Sesh</title>
+<title>{document_title}</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/assets/icon.svg?v={version}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -377,44 +369,15 @@ pub fn render_page(page: &Page<'_>) -> String {
 }
 
 /// Returns the floating controls above and below the page content.
-fn render_chrome(chrome: Chrome<'_>, title: &str, avatar_url: Option<&str>) -> (String, String) {
+fn render_chrome(chrome: Chrome<'_>, title: &str) -> (String, String) {
     match chrome {
-        Chrome::Tabs {
-            current,
-            you_has_activity,
-        } => {
-            let now_current = if current == Tab::Now {
-                r#" aria-current="page""#
-            } else {
-                ""
-            };
-            let you_current = if current == Tab::You {
-                r#" aria-current="page""#
-            } else {
-                ""
-            };
-            let dot = if you_has_activity {
-                r#"<span class="tab-dot" aria-label="Something active"></span>"#
-            } else {
-                ""
-            };
-            let you_icon = avatar_url.map_or_else(
-                || icon("person"),
-                |url| {
-                    format!(
-                        r#"<img class="tab-avatar" src="{}" alt="" width="26" height="26" referrerpolicy="no-referrer">"#,
-                        escape_html(url)
-                    )
-                },
-            );
-            let version = assets::version();
-            let bottom = format!(
-                r#"<nav class="tabbar" aria-label="Sections"><a class="tabbar-brand" href="/"><img class="tabbar-logo" src="/assets/icon.svg?v={version}" alt="" width="30" height="30"><span>Sesh</span></a><div class="tabbar-tabs glass"><a class="tab" href="/"{now_current}>{now_icon}<span>Now</span></a><a class="tab" href="/you"{you_current}>{you_icon}<span>You</span>{dot}</a></div><a class="tabbar-action glass glass-tint" href="/post" aria-label="Post a sesh">{plus}<span class="tabbar-action-label">Post a sesh</span></a></nav>"#,
-                now_icon = icon("now"),
-                plus = icon("plus")
-            );
-            (edge_top(title), bottom)
-        }
+        Chrome::Home => (
+            edge_top(title),
+            format!(
+                r#"<a class="post-button glass glass-tint" href="/post" aria-label="Post a sesh">{}<span class="post-button-label">Post a sesh</span></a>"#,
+                icon("plus")
+            ),
+        ),
         Chrome::Back {
             href,
             label,
