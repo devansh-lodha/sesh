@@ -1,0 +1,69 @@
+# Sesh: SPEC
+
+> "There is no safe space."
+>
+> A PG student at IITGN, free-text answer in our HS 526 survey, 31 Oct 2026
+
+> "More informal interactions are needed and I'd welcome them."
+>
+> An IITGN faculty member, same survey, 2 Nov 2026
+
+## The user
+
+An IITGN student who wants to learn or do something alongside other people on campus, but does not know who is doing what nearby and finds it awkward to approach a stranger. Faculty and staff with an `@iitgn.ac.in` account use it the same way.
+
+Today they ask friends in their own circle, turn to an LLM or videos, or post in a batch WhatsApp group where an open invite gets buried. Of 60 students we surveyed, 87% had wanted to learn from someone on campus and not asked; the most common reason (46%) was not knowing who knew it.
+
+With Sesh they post one line on what they are doing and where, others on campus tap to walk over and join, and the app steps back once they meet.
+
+Product detail: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+
+## Statements
+
+One checkable promise per row. A statement is done when every test named beside it passes and it works when tried as the user would. Tests are written `file::test_name`: `tests/<file>.rs`, or the `#[cfg(test)]` block in `src/**/<file>.rs`. Run them all with `cargo test`.
+
+| ID | Statement | Tests |
+| --- | --- | --- |
+| S1 | Only `@iitgn.ac.in` accounts can sign in, and anyone else is told which accounts are allowed. | http_flows::google_sign_in_admits_iitgn_accounts_and_turns_others_away, http_flows::dev_sign_in_rejects_other_domains_and_never_stores_the_email, google::verify_id_token_outside_iitgn_is_rejected, google::verify_id_token_lookalike_domain_is_rejected, auth::verify_iitgn_email_lookalike_addresses_are_rejected |
+| S2 | Email addresses are never shown on any page or kept on the server. | http_flows::email_addresses_are_never_shown_on_any_page_or_kept_on_the_server, http_flows::dev_sign_in_rejects_other_domains_and_never_stores_the_email |
+| S3 | Sesh never asks the phone for its location. | http_flows::app_scripts_never_ask_for_location, http_flows::manifest_icons_and_security_headers_are_served |
+| S4 | A seat in an upcoming sesh can be reserved before the host checks in, and seat holders are told when it goes live. | domain_lifecycle::scheduled_sesh_allows_reserving_a_seat_and_notifies_when_host_checks_in |
+| S5 | A host cannot check in more than 10 minutes before the start. | domain_lifecycle::check_in_before_the_window_opens_is_rejected, http_flows::early_check_in_is_refused_with_a_reason |
+| S6 | A scheduled sesh is cancelled if its host has not checked in 15 minutes after the start, and the host is told why. | domain_lifecycle::scheduled_sesh_without_check_in_is_cancelled_after_15_minutes_and_the_host_is_told |
+| S7 | A sesh leaves every board as soon as its time is up or its host ends it. | domain_lifecycle::sesh_reaching_its_end_time_leaves_the_board_at_once, domain_lifecycle::host_ending_early_tells_guests_but_not_the_host, http_flows::join_code_arrival_and_early_end_lifecycle_succeeds |
+| S8 | A seat not confirmed within 15 minutes is released and reopens. | domain_lifecycle::unconfirmed_seat_is_released_after_15_minutes_and_the_sesh_reopens |
+| S9 | Each person on the way has their own 3-digit arrival code. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window |
+| S10 | Arrival codes change every minute, and the old code stops working 10 seconds after a change. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window |
+| S11 | After five wrong codes, code entry for that seat is locked, even for the right code. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm, http_flows::five_wrong_codes_lock_entry_even_for_the_right_code |
+| S12 | After code entry locks, the host's Arrived tap still confirms the seat. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm |
+| S13 | Nobody can host two seshes whose times overlap. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected, domain_lifecycle::extending_into_another_hosted_sesh_is_rejected, domain_lifecycle::hosting_seshes_at_different_times_is_allowed |
+| S14 | A person holds at most one seat, and joining another sesh moves it in one step. | domain_lifecycle::joining_another_sesh_moves_the_seat, http_flows::stale_seat_urls_and_seat_switching_redirect_gracefully |
+| S15 | A failed join never costs the seat a person already holds. | domain_lifecycle::failed_join_keeps_the_seat_already_held, http_flows::failed_join_of_a_full_sesh_keeps_the_existing_seat_and_explains_why |
+| S16 | Two people can never both get the last seat. | concurrency::two_people_can_never_both_get_the_last_seat |
+| S17 | A full sesh accepts no one until a seat frees. | domain_lifecycle::unconfirmed_seat_is_released_after_15_minutes_and_the_sesh_reopens, domain_lifecycle::failed_join_keeps_the_seat_already_held |
+| S18 | A person the host removed cannot rejoin that sesh, but can still join others. | domain_lifecycle::removed_person_cannot_rejoin_that_sesh_but_can_join_others |
+| S19 | The board and the sesh page show no names and not how to find the host. | http_flows::public_board_hides_names_and_how_to_find_the_host, http_flows::sesh_page_hides_names_and_how_to_find_the_host_from_people_without_a_seat |
+| S20 | A seat holder sees the host's first name and how to find them, and the host sees each seat holder's first name and arrival time. | http_flows::join_code_arrival_and_early_end_lifecycle_succeeds |
+| S21 | Changing the place or description notifies everyone holding a seat. | domain_lifecycle::ending_a_sesh_deletes_its_linked_notices_and_names_nobody |
+| S22 | Changing the end time notifies everyone holding a seat, and nobody else. | domain_lifecycle::changing_the_end_time_notifies_everyone_holding_a_seat |
+| S23 | An unanswered Still here? ends the sesh after 10 minutes. | domain_lifecycle::unanswered_still_here_ends_the_sesh_and_only_totals_remain |
+| S24 | An unanswered Can't find host ends the sesh after 10 minutes. | domain_lifecycle::unanswered_cant_find_host_ends_the_sesh_after_10_minutes, domain_lifecycle::cant_find_host_keeps_an_earlier_still_here_deadline |
+| S25 | A sesh cannot be scheduled more than 7 days ahead. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected |
+| S26 | After a sesh ends, nothing about it remains except the daily totals and a one-time notice to the people in it. | domain_lifecycle::unanswered_still_here_ends_the_sesh_and_only_totals_remain, domain_lifecycle::ending_a_sesh_deletes_its_linked_notices_and_names_nobody, http_flows::ended_sesh_leaves_no_names_on_the_hosts_board |
+| S27 | A notice is deleted once shown, and an unseen one after an hour. | domain_lifecycle::notices_are_shown_once_and_expire_after_an_hour |
+| S28 | A shared link opens that sesh right after sign-in. | http_flows::shared_link_opens_the_sesh_right_after_sign_in |
+| S29 | An upcoming sesh exports to the phone's calendar with a reminder 10 minutes before. | http_flows::upcoming_sesh_can_be_added_to_a_calendar |
+| S30 | A host can extend by any amount up to 12 hours at a time or set an exact end time. | domain_lifecycle::extend_sesh_accepts_any_amount_up_to_12_hours, domain_lifecycle::set_end_time_moves_the_end_for_the_host_only, http_flows::host_sets_an_exact_end_time_on_a_five_minute_boundary |
+| S31 | Quick end choices land on a quarter hour, and typed times on 5 minutes. | http_flows::quick_ends_land_on_a_quarter_hour_and_typed_times_on_five_minutes, domain_lifecycle::times_round_to_the_nearest_step_and_clock_times_mean_the_next_one |
+| S32 | The chosen appearance renders on first paint, with no flash of the other theme. | http_flows::appearance_choice_is_remembered_and_rendered_on_first_paint |
+| S33 | A restart keeps live seshes and seats. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting |
+| S34 | The board saved across a restart is deleted once read, and ignored if older than 15 minutes. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting, restart::stale_or_unreadable_saves_are_discarded_and_deleted |
+| S35 | Thousands of random actions never overfill a sesh, give anyone two seats, overlap one host's seshes, or let a removed person back in, and a save and restore changes nothing. | invariants::random_actions_never_break_the_boards_promises |
+
+## Measured by hand, not yet a statement
+
+- Posting takes under 15 seconds on a phone, and the board loads quickly on a slow connection. Measured locally: first visit about 17 KB in all, repeat pages about 1.5 KB. Not yet timed on a real phone network, so it is not listed above.
+
+## Changing this file
+
+A new statement goes at the end with the next free ID, never in the middle, and names its test in the same pull request. IDs are never reused or renumbered.

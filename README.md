@@ -1,6 +1,8 @@
 # Sesh
 
-A live board for IITGN: post what you're doing and where, others walk over to join, and the app steps back. Product: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+A live board for IITGN: post what you're doing and where, others walk over to join, and the app steps back. User and testable statements: [SPEC.md](SPEC.md). Product: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+
+Needs the latest stable Rust from https://rustup.rs. Nothing else to install.
 
 ## Run locally
 
@@ -9,6 +11,16 @@ SESH_DEV=1 SESH_DEMO_SESHES=1 cargo run -- --port 4000
 ```
 
 Open http://localhost:4000 and sign in with any `@iitgn.ac.in` address. To act as a second person at the same time, use http://127.0.0.1:4000 in another tab; it keeps separate cookies.
+
+On Windows PowerShell, set the variables first: `$env:SESH_DEV=1; $env:SESH_DEMO_SESHES=1; cargo run -- --port 4000`.
+
+## Test
+
+```bash
+cargo test
+```
+
+Every statement in [SPEC.md](SPEC.md) names the tests that check it.
 
 ## Configuration
 
