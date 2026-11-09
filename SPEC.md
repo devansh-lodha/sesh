@@ -36,16 +36,16 @@ One checkable promise per row. A statement is done when every test named beside 
 | S10 | Arrival codes change every minute, and the old code stops working 10 seconds after a change. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window |
 | S11 | After five wrong codes, code entry for that seat is locked, even for the right code. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm, http_flows::five_wrong_codes_lock_entry_even_for_the_right_code |
 | S12 | After code entry locks, the host's Arrived tap still confirms the seat. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm |
-| S13 | Nobody can host two seshes whose times overlap. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected, domain_lifecycle::extending_into_another_hosted_sesh_is_rejected, domain_lifecycle::hosting_seshes_at_different_times_is_allowed |
+| S13 | Nobody can host two seshes whose times overlap. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected, domain_lifecycle::extending_into_another_hosted_sesh_is_rejected, domain_lifecycle::hosting_seshes_at_different_times_is_allowed, domain_lifecycle::checking_in_early_never_overlaps_a_sesh_still_running |
 | S14 | A person holds at most one seat, and joining another sesh moves it in one step. | domain_lifecycle::joining_another_sesh_moves_the_seat, http_flows::stale_seat_urls_and_seat_switching_redirect_gracefully |
 | S15 | A failed join never costs the seat a person already holds. | domain_lifecycle::failed_join_keeps_the_seat_already_held, http_flows::failed_join_of_a_full_sesh_keeps_the_existing_seat_and_explains_why |
 | S16 | Two people can never both get the last seat. | concurrency::two_people_can_never_both_get_the_last_seat |
 | S17 | A full sesh accepts no one until a seat frees. | domain_lifecycle::unconfirmed_seat_is_released_after_15_minutes_and_the_sesh_reopens, domain_lifecycle::failed_join_keeps_the_seat_already_held |
-| S18 | A person the host removed cannot rejoin that sesh, but can still join others. | domain_lifecycle::removed_person_cannot_rejoin_that_sesh_but_can_join_others |
+| S18 | A person the host removed cannot rejoin that sesh, but can still join others. | domain_lifecycle::removed_person_cannot_rejoin_that_sesh_but_can_join_others, domain_lifecycle::removal_applies_to_that_sesh_only_not_the_hosts_other_seshes |
 | S19 | The board and the sesh page show no names and not how to find the host. | http_flows::public_board_hides_names_and_how_to_find_the_host, http_flows::sesh_page_hides_names_and_how_to_find_the_host_from_people_without_a_seat |
 | S20 | A seat holder sees the host's first name and how to find them, and the host sees each seat holder's first name and arrival time. | http_flows::join_code_arrival_and_early_end_lifecycle_succeeds |
 | S21 | Changing the place or description notifies everyone holding a seat. | domain_lifecycle::ending_a_sesh_deletes_its_linked_notices_and_names_nobody |
-| S22 | Changing the end time notifies everyone holding a seat, and nobody else. | domain_lifecycle::changing_the_end_time_notifies_everyone_holding_a_seat |
+| S22 | Changing the end time notifies everyone holding a seat, and nobody else. | domain_lifecycle::changing_the_end_time_notifies_everyone_holding_a_seat, domain_lifecycle::scheduling_in_the_past_is_rejected_and_rescheduling_updates_times |
 | S23 | An unanswered Still here? ends the sesh after 10 minutes. | domain_lifecycle::unanswered_still_here_ends_the_sesh_and_only_totals_remain |
 | S24 | An unanswered Can't find host ends the sesh after 10 minutes. | domain_lifecycle::unanswered_cant_find_host_ends_the_sesh_after_10_minutes, domain_lifecycle::cant_find_host_keeps_an_earlier_still_here_deadline |
 | S25 | A sesh cannot be scheduled more than 7 days ahead. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected |
@@ -56,9 +56,17 @@ One checkable promise per row. A statement is done when every test named beside 
 | S30 | A host can extend by any amount up to 12 hours at a time or set an exact end time. | domain_lifecycle::extend_sesh_accepts_any_amount_up_to_12_hours, domain_lifecycle::set_end_time_moves_the_end_for_the_host_only, http_flows::host_sets_an_exact_end_time_on_a_five_minute_boundary |
 | S31 | Quick end choices land on a quarter hour, and typed times on 5 minutes. | http_flows::quick_ends_land_on_a_quarter_hour_and_typed_times_on_five_minutes, domain_lifecycle::times_round_to_the_nearest_step_and_clock_times_mean_the_next_one |
 | S32 | The chosen appearance renders on first paint, with no flash of the other theme. | http_flows::appearance_choice_is_remembered_and_rendered_on_first_paint |
-| S33 | A restart keeps live seshes and seats. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting |
+| S33 | A restart keeps live seshes and seats. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting, restart::failed_start_keeps_the_saved_board_for_the_next_start |
 | S34 | The board saved across a restart is deleted once read, and ignored if older than 15 minutes. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting, restart::stale_or_unreadable_saves_are_discarded_and_deleted |
 | S35 | Thousands of random actions never overfill a sesh, give anyone two seats, overlap one host's seshes, or let a removed person back in, and a save and restore changes nothing. | invariants::random_actions_never_break_the_boards_promises |
+| S36 | Leaving and rejoining a sesh never brings fresh code tries. | domain_lifecycle::leaving_and_rejoining_does_not_reset_the_code_tries |
+| S37 | Arrival is confirmed, and Can't find host reported, only after the host checks in. | domain_lifecycle::arrival_and_cant_find_host_wait_for_the_host_to_check_in |
+| S38 | A person can have at most 10 seshes on the board at once. | domain_lifecycle::an_eleventh_sesh_on_the_board_is_refused |
+| S39 | A post that fails says why and keeps everything typed, including a custom end time. | http_flows::failed_post_keeps_a_custom_end_time_instead_of_resetting_it |
+| S40 | Feedback reaches the team without the sender's name, Sesh keeps no copy, and a note that cannot be sent stays in the box. | http_flows::feedback_reaches_the_team_without_a_name_and_is_not_kept, http_flows::feedback_that_cannot_be_sent_keeps_the_note_and_says_why, http_flows::feedback_box_is_hidden_when_there_is_nowhere_to_send_it |
+| S41 | Live updates are sent only to signed-in people. | http_flows::live_updates_are_refused_to_people_who_are_signed_out |
+| S42 | A form posted from another website is refused. | http_flows::forms_posted_from_other_websites_are_refused |
+| S43 | Signing out clears the display name and photo remembered on the device. | http_flows::signing_out_clears_the_name_and_photo_remembered_on_this_device |
 
 ## Measured by hand, not yet a statement
 

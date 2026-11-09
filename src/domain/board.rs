@@ -93,7 +93,7 @@ pub struct PostSeshInput {
     pub start_at: Option<Timestamp>,
     /// End timestamp.
     pub end_at: Timestamp,
-    /// Number of seats offered (`1..=5`).
+    /// Seats offered: 1 to 20, or open to anyone.
     pub capacity: SeatCapacity,
 }
 
