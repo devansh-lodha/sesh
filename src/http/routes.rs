@@ -68,7 +68,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/you", get(get_you))
         .route("/you/name", post(post_change_name))
         .route("/you/theme", post(post_theme))
-        .route("/you/unblock", post(post_unblock_user))
         .route("/you/feedback", post(post_feedback))
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
@@ -94,10 +93,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/sesh/{id}/seats/{seat_id}/remove",
             post(post_host_remove_seat),
-        )
-        .route(
-            "/sesh/{id}/seats/{seat_id}/block",
-            post(post_host_block_seat),
         )
         .route("/sesh/{id}/extend", post(post_extend_sesh))
         .route("/sesh/{id}/end-time", post(post_end_time))
@@ -187,12 +182,6 @@ struct ThemeForm {
 struct NameForm {
     #[serde(default)]
     first_name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct UnblockForm {
-    #[serde(default)]
-    user_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -684,7 +673,6 @@ async fn get_you(
             let notices = board.take_notices(session.user_id);
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
-            let blocked = board.blocked_by(session.user_id);
             views::you::render_you_screen(&YouView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
@@ -692,7 +680,6 @@ async fn get_you(
                 first_name: &session.first_name,
                 hosted: &hosted,
                 held,
-                blocked,
             })
         })
         .await?;
@@ -753,23 +740,6 @@ async fn post_change_name(
         ]),
     )
         .into_response())
-}
-
-async fn post_unblock_user(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Form(form): Form<UnblockForm>,
-) -> Result<Response, AppError> {
-    let now = Timestamp::now();
-    if let Some(target_id) = UserId::from_hex(form.user_id.trim()) {
-        state
-            .act(now, |board| {
-                let mutation = board.unblock_user(session.user_id, target_id);
-                Ok(((), mutation))
-            })
-            .await?;
-    }
-    Ok(Redirect::to("/you").into_response())
 }
 
 async fn post_feedback(
@@ -943,8 +913,7 @@ async fn get_sesh_detail(
             let Some(sesh) = board.get_sesh(sesh_id) else {
                 return Redirect::to("/").into_response();
             };
-            let join = if sesh.removed.contains(&user_id) || board.is_blocked(sesh.host_id, user_id)
-            {
+            let join = if sesh.removed.contains(&user_id) {
                 JoinState::Removed
             } else if let Some(hosted) = board.live_sesh_hosted_by(user_id) {
                 JoinState::HostingLive { hosted }
@@ -1389,28 +1358,6 @@ async fn post_host_remove_seat(
     match outcome {
         Ok(()) => Ok(Redirect::to(&back).into_response()),
         Err(err) => explain_failure(&state, &session, now, "Couldn't remove them", err, &back),
-    }
-}
-
-async fn post_host_block_seat(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Path((id, seat_raw)): Path<(u64, u64)>,
-) -> Result<Response, AppError> {
-    let sesh_id = SeshId::new(id);
-    let seat_id = SeatId::new(seat_raw);
-    let now = Timestamp::now();
-    let outcome = state
-        .act(now, |board| {
-            board
-                .block_seat_holder(sesh_id, session.user_id, seat_id, now)
-                .map(|mutation| ((), mutation))
-        })
-        .await;
-    let back = format!("/sesh/{sesh_id}/host");
-    match outcome {
-        Ok(()) => Ok(Redirect::to(&back).into_response()),
-        Err(err) => explain_failure(&state, &session, now, "Couldn't block them", err, &back),
     }
 }
 

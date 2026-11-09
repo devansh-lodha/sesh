@@ -798,27 +798,6 @@ impl fmt::Display for FeedbackMessage {
     }
 }
 
-/// A person blocked by a host from joining any of that host's seshes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BlockedPerson {
-    /// Opaque identifier of the blocked person.
-    pub user_id: UserId,
-    /// First name as seen when they were blocked, so the host can manage their block list.
-    pub first_name: FirstName,
-}
-
-impl BlockedPerson {
-    /// Creates a blocked person record.
-    #[must_use]
-    pub const fn new(user_id: UserId, first_name: FirstName) -> Self {
-        Self {
-            user_id,
-            first_name,
-        }
-    }
-}
-
 /// One feedback item submitted during the campus pilot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

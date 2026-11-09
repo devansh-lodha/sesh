@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::{BlockedPerson, FirstName, Seat, SeatStatus, Sesh};
+use crate::domain::{FirstName, Seat, SeatStatus, Sesh};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, Theme, confirmed_action, escape_html, icon, render_page,
     time_tag,
@@ -21,8 +21,6 @@ pub struct YouView<'a> {
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
     pub held: Option<(&'a Sesh, &'a Seat)>,
-    /// People the viewer has blocked from joining their seshes.
-    pub blocked: &'a [BlockedPerson],
 }
 
 /// Renders the You tab.
@@ -55,8 +53,6 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
         l = checked(Theme::Light),
         d = checked(Theme::Dark),
     );
-
-    render_blocked(&mut html, view.blocked);
 
     let _ = write!(
         html,
@@ -166,24 +162,6 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
             r#"<li><a class="row row-link" href="{href}"><span class="row-text"><span class="row-title">{}</span><span class="row-sub">{sub}</span></span>{}</a></li>"#,
             escape_html(sesh.description.as_str()),
             icon("chevron-right")
-        );
-    }
-    html.push_str("</ul></section>");
-}
-
-fn render_blocked(html: &mut String, blocked: &[BlockedPerson]) {
-    if blocked.is_empty() {
-        return;
-    }
-    html.push_str(
-        r#"<section class="section"><h2 class="section-title">Blocked people</h2><ul class="list">"#,
-    );
-    for person in blocked {
-        let _ = write!(
-            html,
-            r#"<li class="row"><span class="row-text"><span class="row-title">{}</span><span class="row-sub">Cannot join seshes you host</span></span><form method="post" action="/you/unblock"><input type="hidden" name="user_id" value="{}"><button class="button button-glass button-small" type="submit">Unblock</button></form></li>"#,
-            escape_html(person.first_name.as_str()),
-            person.user_id.to_hex()
         );
     }
     html.push_str("</ul></section>");

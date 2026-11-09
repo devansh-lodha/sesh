@@ -10,7 +10,7 @@ use crate::domain::sesh::{
     STILL_HERE_INTERVAL_SECS, Seat, SeatStatus, Sesh, SeshStatus,
 };
 use crate::domain::types::{
-    BlockedPerson, DailyTotals, Description, EtaMinutes, FeedbackEntry, FeedbackMessage,
+    DailyTotals, Description, EtaMinutes, FeedbackEntry, FeedbackMessage,
     FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS, NOTICE_TTL_SECS, Notice, Place, SeatCapacity,
     SeatId, SeshId, Timestamp, UserId,
 };
@@ -45,8 +45,6 @@ pub struct BoardSnapshot {
     seshes: Vec<Sesh>,
     notices: Vec<SavedNotices>,
     #[serde(default)]
-    blocks: Vec<SavedBlocks>,
-    #[serde(default)]
     feedback: Vec<FeedbackEntry>,
 }
 
@@ -66,10 +64,7 @@ impl BoardSnapshot {
     /// Returns `true` when there is nothing worth saving.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.seshes.is_empty()
-            && self.notices.is_empty()
-            && self.blocks.is_empty()
-            && self.feedback.is_empty()
+        self.seshes.is_empty() && self.notices.is_empty() && self.feedback.is_empty()
     }
 
     /// Returns how many seshes the snapshot holds.
@@ -84,13 +79,6 @@ impl BoardSnapshot {
 struct SavedNotices {
     user_id: UserId,
     notices: Vec<Notice>,
-}
-
-/// One host's blocked people list for snapshot persistence.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct SavedBlocks {
-    host_id: UserId,
-    blocked: Vec<BlockedPerson>,
 }
 
 /// Validated input for posting a new sesh.
@@ -205,7 +193,6 @@ pub struct BoardState {
     next_seat_id: u64,
     seshes: BTreeMap<SeshId, Sesh>,
     notices: BTreeMap<UserId, Vec<Notice>>,
-    blocks: BTreeMap<UserId, Vec<BlockedPerson>>,
     feedback: Vec<FeedbackEntry>,
     daily_totals: BTreeMap<String, DailyTotals>,
 }
@@ -229,7 +216,6 @@ impl BoardState {
             next_seat_id: 1,
             seshes: BTreeMap::new(),
             notices: BTreeMap::new(),
-            blocks: BTreeMap::new(),
             feedback: Vec::new(),
             daily_totals,
         }
@@ -257,15 +243,6 @@ impl BoardState {
                 notices: list.clone(),
             });
         }
-        let mut blocks = Vec::with_capacity(self.blocks.len());
-        for (&host_id, blocked) in &self.blocks {
-            if !blocked.is_empty() {
-                blocks.push(SavedBlocks {
-                    host_id,
-                    blocked: blocked.clone(),
-                });
-            }
-        }
         BoardSnapshot {
             saved_at: now,
             version,
@@ -273,7 +250,6 @@ impl BoardState {
             next_seat_id: self.next_seat_id,
             seshes: self.seshes.values().cloned().collect(),
             notices,
-            blocks,
             feedback: self.feedback.clone(),
         }
     }
@@ -298,17 +274,10 @@ impl BoardState {
                 notices.insert(saved.user_id, saved.notices);
             }
         }
-        let mut blocks = BTreeMap::new();
-        for saved in snapshot.blocks {
-            if !saved.blocked.is_empty() {
-                blocks.insert(saved.host_id, saved.blocked);
-            }
-        }
         self.next_sesh_id = next_sesh_id;
         self.next_seat_id = next_seat_id;
         self.seshes = seshes;
         self.notices = notices;
-        self.blocks = blocks;
         self.feedback = snapshot.feedback;
     }
 
@@ -675,7 +644,7 @@ impl BoardState {
     /// # Errors
     ///
     /// Returns [`AppError`] if the sesh is missing, full, the user's own, the user was
-    /// removed or blocked by the host, or the user is hosting a live sesh.
+    /// removed from it, or the user is hosting a live sesh.
     pub fn join_sesh(
         &mut self,
         sesh_id: SeshId,
@@ -693,7 +662,7 @@ impl BoardState {
         if sesh.host_id == user_id {
             return Err(AppError::Conflict(String::from("this is your own sesh")));
         }
-        if sesh.removed.contains(&user_id) || self.is_blocked(sesh.host_id, user_id) {
+        if sesh.removed.contains(&user_id) {
             return Err(AppError::Conflict(String::from(
                 "the host removed you from this sesh",
             )));
@@ -1152,103 +1121,6 @@ impl BoardState {
                 }
             }
             if touched {
-                mutation = mutation.merge(BoardMutation::sesh(sesh_id));
-            }
-        }
-        for list in self.blocks.values_mut() {
-            for entry in list {
-                if entry.user_id == user_id {
-                    entry.first_name = first_name.clone();
-                }
-            }
-        }
-        mutation
-    }
-
-    /// Returns `true` if `host_id` has blocked `guest_id`.
-    #[must_use]
-    pub fn is_blocked(&self, host_id: UserId, guest_id: UserId) -> bool {
-        self.blocks
-            .get(&host_id)
-            .is_some_and(|list| list.iter().any(|entry| entry.user_id == guest_id))
-    }
-
-    /// Returns everyone `host_id` has blocked.
-    #[must_use]
-    pub fn blocked_by(&self, host_id: UserId) -> &[BlockedPerson] {
-        self.blocks.get(&host_id).map_or(&[], Vec::as_slice)
-    }
-
-    /// Host blocks a seat holder, removing them from all of the host's seshes and preventing
-    /// them from joining future seshes hosted by `host_id`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AppError`] if the sesh or seat does not exist or the caller is not the host.
-    pub fn block_seat_holder(
-        &mut self,
-        sesh_id: SeshId,
-        host_id: UserId,
-        seat_id: SeatId,
-        now: Timestamp,
-    ) -> Result<BoardMutation, AppError> {
-        let _ = self.tick(now);
-
-        let sesh = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
-        if sesh.host_id != host_id {
-            return Err(AppError::Forbidden);
-        }
-        let idx = sesh
-            .seats
-            .iter()
-            .position(|s| s.id == seat_id)
-            .ok_or_else(seat_not_found)?;
-        let removed = sesh.seats.remove(idx);
-        let guest_id = removed.user_id;
-        let guest_name = removed.first_name;
-        sesh.removed.insert(guest_id);
-        let title = sesh.description.to_string();
-
-        let list = self.blocks.entry(host_id).or_default();
-        if let Some(existing) = list.iter_mut().find(|entry| entry.user_id == guest_id) {
-            existing.first_name = guest_name;
-        } else {
-            list.push(BlockedPerson::new(guest_id, guest_name));
-        }
-
-        let mut mutation = BoardMutation::sesh(sesh_id);
-        for (&other_id, other) in &mut self.seshes {
-            if other.host_id == host_id {
-                other.removed.insert(guest_id);
-                if let Some(pos) = other.seats.iter().position(|s| s.user_id == guest_id) {
-                    drop(other.seats.remove(pos));
-                    mutation = mutation.merge(BoardMutation::sesh(other_id));
-                }
-            }
-        }
-
-        self.push_notice(
-            guest_id,
-            now,
-            title,
-            String::from("Your seat was released."),
-            None,
-        );
-
-        Ok(mutation)
-    }
-
-    /// Unblocks a previously blocked person so they can join `host_id`'s seshes again.
-    pub fn unblock_user(&mut self, host_id: UserId, guest_id: UserId) -> BoardMutation {
-        if let Some(list) = self.blocks.get_mut(&host_id) {
-            list.retain(|entry| entry.user_id != guest_id);
-            if list.is_empty() {
-                drop(self.blocks.remove(&host_id));
-            }
-        }
-        let mut mutation = BoardMutation::default();
-        for (&sesh_id, sesh) in &mut self.seshes {
-            if sesh.host_id == host_id && sesh.removed.remove(&guest_id) {
                 mutation = mutation.merge(BoardMutation::sesh(sesh_id));
             }
         }
