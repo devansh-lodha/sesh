@@ -949,3 +949,107 @@ fn blocking_and_unblocking_a_person_controls_all_seshes_by_that_host() {
         "unblocking lets them join the host's seshes again"
     );
 }
+
+#[test]
+fn sesh_reaching_its_end_time_leaves_the_board_at_once() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 3, now).expect("post succeeds");
+    let _ = board.tick(now.plus_mins(59));
+    let listed_before_end = board.list_board("").0.len();
+
+    // Act
+    let _ = board.tick(now.plus_mins(60));
+
+    // Assert
+    assert_eq!(
+        listed_before_end, 1,
+        "a sesh is still on the board one minute before it ends"
+    );
+    assert!(
+        board.get_sesh(sesh_id).is_none(),
+        "a sesh whose time is up is deleted"
+    );
+    let (live, upcoming) = board.list_board("");
+    assert!(
+        live.is_empty() && upcoming.is_empty(),
+        "an ended sesh is listed nowhere on the board"
+    );
+}
+
+#[test]
+fn unanswered_cant_find_host_ends_the_sesh_after_10_minutes() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let joiner = support::person("Joiner");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(240), 2, now).expect("post succeeds");
+    support::join(&mut board, &joiner, sesh_id, now).expect("join succeeds");
+    let reported_at = now.plus_mins(3);
+    board
+        .report_cant_find_host(sesh_id, joiner.id, reported_at)
+        .expect("report succeeds");
+
+    // Act
+    let _ = board.tick(reported_at.plus_mins(9));
+    let alive_after_nine = board.get_sesh(sesh_id).is_some();
+    let _ = board.tick(reported_at.plus_mins(10));
+
+    // Assert
+    assert!(
+        alive_after_nine,
+        "the host still has time to answer 9 minutes after the report"
+    );
+    assert!(
+        board.get_sesh(sesh_id).is_none(),
+        "a host who does not answer Can't find host within 10 minutes loses the sesh"
+    );
+    assert_eq!(
+        board.notices_for(joiner.id).len(),
+        1,
+        "the person who could not find the host is told the sesh ended"
+    );
+}
+
+#[test]
+fn changing_the_end_time_notifies_everyone_holding_a_seat() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let first = support::person("First");
+    let second = support::person("Second");
+    let bystander = support::person("Bystander");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 3, now).expect("post succeeds");
+    support::join(&mut board, &first, sesh_id, now).expect("first join succeeds");
+    support::join(&mut board, &second, sesh_id, now).expect("second join succeeds");
+
+    // Act
+    board
+        .extend_sesh(sesh_id, host.id, 30, now)
+        .expect("the host extends by 30 minutes");
+
+    // Assert
+    for holder in [&first, &second] {
+        let notices = board.notices_for(holder.id);
+        assert_eq!(
+            notices.len(),
+            1,
+            "every seat holder hears that the end time moved"
+        );
+        assert!(
+            notices.iter().any(|n| n.body.contains("until")),
+            "the notice says the new end time"
+        );
+    }
+    assert!(
+        board.notices_for(bystander.id).is_empty(),
+        "people without a seat are not notified"
+    );
+}

@@ -1113,3 +1113,167 @@ async fn changing_display_name_and_sending_feedback_update_the_you_tab() {
         "active hosted seshes immediately show the updated display name"
     );
 }
+
+#[tokio::test]
+async fn email_addresses_are_never_shown_on_any_page_or_kept_on_the_server() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host_signin = app
+        .post(
+            "/auth/dev",
+            Some("sesh_welcomed=1"),
+            "email=kabir.host%40iitgn.ac.in&first_name=Kabir",
+        )
+        .await;
+    let joiner_signin = app
+        .post(
+            "/auth/dev",
+            Some("sesh_welcomed=1"),
+            "email=meera.joiner%40iitgn.ac.in&first_name=Meera",
+        )
+        .await;
+    let host = support::set_cookie(&host_signin, "sesh_session");
+    let joiner = support::set_cookie(&joiner_signin, "sesh_session");
+    let sesh_id = app.post_live_sesh(&host, "Email+privacy", 2).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=5")
+            .await,
+    );
+
+    // Act
+    let pages = [
+        ("/", &host),
+        ("/you", &host),
+        (&format!("/sesh/{sesh_id}/host"), &host),
+        (&format!("/sesh/{sesh_id}/on-the-way"), &joiner),
+        ("/you", &joiner),
+    ];
+    let mut seen = String::new();
+    for (uri, cookie) in pages {
+        seen.push_str(&support::body_text(app.get(uri, Some(cookie)).await).await);
+    }
+    let snapshot = app
+        .state
+        .snapshot(Timestamp::now())
+        .expect("the board can be read");
+    let kept = serde_json::to_string(&snapshot).expect("snapshots serialize");
+
+    // Assert
+    assert!(
+        seen.contains("Kabir") && seen.contains("Meera"),
+        "the pages read are the ones that show first names"
+    );
+    for local_part in ["kabir.host", "meera.joiner"] {
+        assert!(
+            !seen.contains(local_part),
+            "no page shows anyone's email address"
+        );
+        assert!(
+            !kept.contains(local_part),
+            "the server's copy of the board holds no email address"
+        );
+    }
+    assert!(
+        !kept.contains("iitgn.ac.in"),
+        "the server keeps no part of any email address"
+    );
+}
+
+#[tokio::test]
+async fn app_scripts_never_ask_for_location() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let version = cs437_saab_hack::views::assets::version();
+
+    // Act
+    let script =
+        support::body_text(app.get(&format!("/assets/app.js?v={version}"), None).await).await;
+    let worker = support::body_text(app.get("/sw.js", None).await).await;
+
+    // Assert
+    assert!(
+        !script.is_empty() && !worker.is_empty(),
+        "both scripts are served, so the check below reads real code"
+    );
+    for code in [&script, &worker] {
+        assert!(
+            !code.contains("geolocation")
+                && !code.contains("getCurrentPosition")
+                && !code.contains("watchPosition"),
+            "no script Sesh serves calls the browser's location API"
+        );
+    }
+}
+
+#[tokio::test]
+async fn sesh_page_hides_names_and_how_to_find_the_host_from_people_without_a_seat() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let bystander = app.cookie("bystander@iitgn.ac.in", "Zoya");
+    let sesh_id = app.post_live_sesh(&host, "Signals+revision", 3).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=5")
+            .await,
+    );
+
+    // Act
+    let page =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&bystander)).await).await;
+
+    // Assert
+    assert!(
+        page.contains("Signals revision"),
+        "the bystander is looking at the sesh page itself"
+    );
+    assert!(
+        !page.contains("Kabir") && !page.contains("Meera"),
+        "people without a seat never see the host's or seat holders' names"
+    );
+    assert!(
+        !page.contains("back row blue shirt"),
+        "people without a seat never see how to find the host"
+    );
+}
+
+#[tokio::test]
+async fn quick_ends_land_on_a_quarter_hour_and_typed_times_on_five_minutes() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let sesh_id = app.post_live_sesh(&host, "Rounding+check", 2).await;
+    let quick_end = app
+        .state
+        .with_board(|board| board.get_sesh(sesh_id).map(|sesh| sesh.end_at))
+        .expect("lock ok")
+        .expect("sesh exists");
+    let boundary = Timestamp::now().plus_mins(300).round_to_minutes(5);
+    let typed = boundary.plus_mins(2);
+
+    // Act
+    drop(
+        app.post(
+            &format!("/sesh/{sesh_id}/end-time"),
+            Some(&host),
+            &format!("end={}", typed.format_ist_time_input()),
+        )
+        .await,
+    );
+    let end_at = app
+        .state
+        .with_board(|board| board.get_sesh(sesh_id).map(|sesh| sesh.end_at))
+        .expect("lock ok");
+
+    // Assert
+    assert_eq!(
+        quick_end.as_secs() % 900,
+        0,
+        "a quick end choice lands on a quarter hour"
+    );
+    assert_eq!(
+        end_at,
+        Some(boundary),
+        "a typed end two minutes past a boundary is rounded to the nearest 5 minutes"
+    );
+}

@@ -42,7 +42,7 @@ The posting screen carries two short reminders:
 Check in (host):
 
 - A sesh posted for now is live at once, since the host is already there.
-- A scheduled sesh shows as upcoming, and nobody can join it yet. Anyone can tap Add to calendar: the phone's own calendar reminds them 10 minutes before, with nothing stored by Sesh.
+- A scheduled sesh shows as upcoming. Anyone can reserve a seat ahead, and seat holders are told when the host checks in. Anyone can tap Add to calendar: the phone's own calendar reminds them 10 minutes before, with nothing stored by Sesh.
 - Check-in opens 10 minutes before the start. The host taps I'm here and confirms or updates the place. Only then does the sesh go live.
 - If the host has not checked in 15 minutes after the start (or by the end time, if that comes first), the sesh is cancelled and the host is told why.
 
@@ -178,31 +178,4 @@ Design follows iOS 27: content on calm solid surfaces in inset grouped lists, an
 
 ## Expected behaviour
 
-Ticked items are covered by automated tests.
-
-- [x] Only IITGN Google accounts can sign in; others see a clear message. (Tested against a stand-in for Google's token endpoint.)
-- [x] Email addresses are never shown or stored, and location is never requested.
-- [x] An upcoming sesh cannot be joined until its host checks in.
-- [x] A host cannot check in more than 10 minutes before the start.
-- [x] A scheduled sesh is cancelled if its host has not checked in 15 minutes after the start, and the host is told.
-- [x] A sesh disappears from every board as soon as it ends.
-- [x] An unconfirmed seat is released after 15 minutes and reopens.
-- [x] Each person on the way has their own code; it changes every minute, and an expired code is rejected.
-- [x] Five wrong codes lock code entry for that seat; the host can still tap Arrived.
-- [x] Nobody can host two overlapping seshes or hold two seats at once.
-- [x] A failed join never costs the seat a person already holds.
-- [x] Two people can never both get the last seat.
-- [x] A full sesh accepts no one until a seat frees.
-- [x] A removed person cannot rejoin that sesh.
-- [x] Names and how to find the host are visible only to the host and seat holders.
-- [x] Changing the time or place notifies everyone holding a seat.
-- [x] An unanswered Still here? or Can't find host ends the sesh after 10 minutes.
-- [x] Seshes cannot be scheduled more than 7 days ahead.
-- [x] After a sesh ends, nothing about it remains except the daily totals and a one-time notice to the people in it (deleted once seen, or after an hour).
-- [x] A shared link opens the sesh right after sign-in.
-- [x] Upcoming seshes export to the phone's calendar with a 10-minute reminder.
-- [x] Hosts can extend by any amount or set an exact end; times land on 5- or 15-minute boundaries.
-- [x] The appearance choice renders on first paint, with no flash of the other theme.
-- [x] A restart keeps live seshes and seats, and the saved copy never outlives it.
-- [x] Randomized runs of thousands of actions never break a rule above.
-- [ ] Posting takes under 15 seconds on a phone, and the board loads quickly on a slow connection. (Measured locally: first visit about 17 KB in all, repeat pages about 1.5 KB with styles and script served from the device; not yet measured on a real phone network.)
+The checkable statements, each with the tests that cover it, are in [SPEC.md](SPEC.md).
