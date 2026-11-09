@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use crate::domain::Sesh;
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, escape_html, icon, render_page, share_button, time_tag,
+    Chrome, Live, Page, PageContext, escape_html, icon, place_label, render_page, share_button,
+    time_tag,
 };
 
 /// Seat dots are drawn up to this many seats; larger limits read better as a number.
@@ -105,11 +106,6 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
     } else {
         String::new()
     };
-    let where_label = if sesh.is_scheduled() {
-        "Planned spot"
-    } else {
-        "Where"
-    };
 
     let body = format!(
         r#"<header class="hero"><h1 class="title1">{desc}</h1>{status}</header>
@@ -120,6 +116,7 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
 <li class="row row-static"><span class="row-label">Seats</span><span class="row-value">{seats}</span></li>
 </ul>
 {action}"#,
+        where_label = place_label(sesh),
         seats = seat_summary(sesh),
         action = render_action(view),
     );
@@ -192,7 +189,7 @@ fn render_action(view: &DetailView<'_>) -> String {
                 (
                     "Reserve a seat (how soon after start you'll arrive)",
                     format!(
-                        "Tapping reserves your seat until 15 minutes after the start and shows you the host's first name.{switch_note}"
+                        "Tapping reserves your seat and shows you the host's first name. Once they check in, you have 15 minutes to get there.{switch_note}"
                     ),
                 )
             } else {

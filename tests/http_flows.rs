@@ -1399,11 +1399,18 @@ async fn feedback_that_cannot_be_sent_keeps_the_note_and_says_why() {
     let status = failed.status();
     let html = support::body_text(failed).await;
 
+    let reload = app.get("/you/feedback", Some(&user)).await;
+
     // Assert
     assert_eq!(
         status,
         StatusCode::BAD_GATEWAY,
         "a note the sheet refused is not reported as sent"
+    );
+    assert_eq!(
+        support::location(&reload),
+        "/you#feedback",
+        "reloading the address a failed send leaves behind returns to the feedback box"
     );
     assert!(
         html.contains(r#"value="Search should match places""#),

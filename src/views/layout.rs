@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use axum::http::StatusCode;
 
-use crate::domain::{Notice, SeshId, Timestamp};
+use crate::domain::{Notice, Sesh, SeshId, Timestamp};
 use crate::views::assets;
 
 /// The person's appearance choice, remembered in a cookie.
@@ -182,6 +182,16 @@ pub fn escape_html(input: &str) -> String {
         }
     }
     out
+}
+
+/// The label for a sesh's place, which is only a plan until the host checks in.
+#[must_use]
+pub const fn place_label(sesh: &Sesh) -> &'static str {
+    if sesh.is_scheduled() {
+        "Planned spot"
+    } else {
+        "Where"
+    }
 }
 
 /// Percent-encodes a value for use in a URL query string.

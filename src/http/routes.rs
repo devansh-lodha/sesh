@@ -70,7 +70,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/you", get(get_you))
         .route("/you/name", post(post_change_name))
         .route("/you/theme", post(post_theme))
-        .route("/you/feedback", post(post_feedback))
+        .route("/you/feedback", get(get_feedback).post(post_feedback))
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
         .route("/post", get(get_post_form).post(post_create_sesh))
@@ -801,6 +801,12 @@ async fn post_change_name(
         ]),
     )
         .into_response())
+}
+
+/// The feedback box lives on the You tab. A failed send leaves this address in the
+/// browser, so reloading it lands back there instead of on an error.
+async fn get_feedback() -> Redirect {
+    Redirect::to("/you#feedback")
 }
 
 /// Passes a note on to the team without the sender's name. If it cannot be sent, the You
