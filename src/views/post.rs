@@ -144,7 +144,7 @@ pub fn render_post_screen(
 <div class="field"><span class="field-label" id="start-label">Starts</span><div class="segmented" role="radiogroup" aria-labelledby="start-label"><input class="segment-input" type="radio" id="start-now" name="start_mode" value="now"{now_checked}><label class="segment" for="start-now">Now</label><input class="segment-input" type="radio" id="start-later" name="start_mode" value="later"{later_checked}><label class="segment" for="start-later">Later</label></div></div>
 <div class="field field-later"><div class="field-head"><label class="field-label" for="start_at">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="start_at" type="datetime-local" name="start_at" value="{start_at}" data-min="{min}" data-max="{max}" data-start-input></div>
 <div class="field"><span class="field-label" id="until-label">Until</span><div class="segmented" role="radiogroup" aria-labelledby="until-label" data-until-options>{until}</div></div>
-<div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"></div>
+<div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"{end_edited}></div>
 <div class="field field-row"><label class="field-label" for="seats">Seats</label><select id="seats" name="seats" class="select">{seats}</select></div>
 </div>
 <p class="footnote">Use a public spot, not a hostel room. Academic Block rooms follow the <a href="https://ims.iitgn.ac.in/" target="_blank" rel="noopener noreferrer">Room Booking System</a>.</p>
@@ -162,6 +162,13 @@ pub fn render_post_screen(
         min = ctx.now.format_ist_datetime_local(),
         max = ctx.now.plus_mins(7 * 24 * 60).format_ist_datetime_local(),
         end_time = escape_html(&values.end_time),
+        // A custom end the person chose must survive the form coming back with an error;
+        // the script only fills in a default end while this marker is absent.
+        end_edited = if values.until == "other" {
+            r#" data-user-edited="1""#
+        } else {
+            ""
+        },
     );
 
     render_page(

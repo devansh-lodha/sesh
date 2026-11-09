@@ -82,12 +82,26 @@ mod support {
             cookie: Option<&str>,
             body: &str,
         ) -> Response<Body> {
+            self.post_with(uri, cookie, body, &[]).await
+        }
+
+        /// Posts a form with extra request headers, such as the ones browsers add.
+        pub(crate) async fn post_with(
+            &self,
+            uri: &str,
+            cookie: Option<&str>,
+            body: &str,
+            headers: &[(&str, &str)],
+        ) -> Response<Body> {
             let mut builder = Request::builder()
                 .method("POST")
                 .uri(uri)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
             if let Some(value) = cookie {
                 builder = builder.header(header::COOKIE, value);
+            }
+            for &(name, value) in headers {
+                builder = builder.header(name, value);
             }
             let request = builder
                 .body(Body::from(body.to_owned()))
@@ -1019,9 +1033,10 @@ async fn host_sets_an_exact_end_time_on_a_five_minute_boundary() {
 async fn live_updates_tell_pages_from_before_a_restart_to_refresh() {
     // Arrange
     let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Zoya");
 
     // Act
-    let events = support::body_text(app.get("/events?since=500", None).await).await;
+    let events = support::body_text(app.get("/events?since=500", Some(&viewer)).await).await;
 
     // Assert
     assert!(
@@ -1038,7 +1053,7 @@ async fn live_updates_report_which_sesh_changed() {
     let sesh_id = app.post_live_sesh(&host, "Live+updates", 2).await;
 
     // Act
-    let events = support::body_text(app.get("/events?since=0", None).await).await;
+    let events = support::body_text(app.get("/events?since=0", Some(&host)).await).await;
 
     // Assert
     assert!(
@@ -1432,4 +1447,144 @@ async fn feedback_box_is_hidden_when_there_is_nowhere_to_send_it() {
         after.contains("set up"),
         "and says feedback is not set up here"
     );
+}
+
+#[tokio::test]
+async fn failed_post_keeps_a_custom_end_time_instead_of_resetting_it() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+
+    // Act
+    let failed = app
+        .post(
+            "/post",
+            Some(&user),
+            "description=+++&place=Library&finder_note=&start_mode=now&until=other&end_time=21%3A00&seats=3",
+        )
+        .await;
+    let status = failed.status();
+    let html = support::body_text(failed).await;
+
+    // Assert
+    assert!(
+        status.is_client_error(),
+        "a blank description is refused, with the form shown again"
+    );
+    assert!(
+        html.contains(r#"name="end_time" value="21:00" data-user-edited"#),
+        "the chosen end time comes back marked as typed, so the page never swaps in a default"
+    );
+    assert!(
+        html.contains(r#"id="until-other" name="until" value="other" checked"#),
+        "Other stays chosen"
+    );
+}
+
+#[tokio::test]
+async fn live_updates_are_refused_to_people_who_are_signed_out() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    app.post_live_sesh(&host, "Quiet+reading", 2).await;
+
+    // Act
+    let signed_out = app.get("/events?since=0", None).await;
+    let status = signed_out.status();
+    let body = support::body_text(signed_out).await;
+
+    // Assert
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "which seshes changed, and how often, is only for signed-in people"
+    );
+    assert!(
+        !body.contains("data:"),
+        "a signed-out request learns nothing about the board"
+    );
+}
+
+#[tokio::test]
+async fn forms_posted_from_other_websites_are_refused() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+    let form = "description=Free+snacks&place=Library&finder_note=&start_mode=now&until=60&seats=3";
+
+    // Act
+    let from_elsewhere = app
+        .post_with(
+            "/post",
+            Some(&user),
+            form,
+            &[("origin", "https://evil.example")],
+        )
+        .await;
+    let marked_cross_site = app
+        .post_with(
+            "/post",
+            Some(&user),
+            form,
+            &[("sec-fetch-site", "cross-site"), ("origin", "null")],
+        )
+        .await;
+    let own_form = app
+        .post_with(
+            "/post",
+            Some(&user),
+            form,
+            &[("sec-fetch-site", "same-origin"), ("origin", "null")],
+        )
+        .await;
+    let posted = app
+        .state
+        .with_board(|board| board.list_board("").0.len())
+        .expect("board read");
+
+    // Assert
+    assert_eq!(
+        from_elsewhere.status(),
+        StatusCode::FORBIDDEN,
+        "a post whose Origin is another site is refused"
+    );
+    assert_eq!(
+        marked_cross_site.status(),
+        StatusCode::FORBIDDEN,
+        "a post the browser marks cross-site is refused"
+    );
+    assert_eq!(
+        own_form.status(),
+        StatusCode::SEE_OTHER,
+        "Sesh's own forms still post, even when the browser hides their origin"
+    );
+    assert_eq!(posted, 1, "only the genuine post created a sesh");
+}
+
+#[tokio::test]
+async fn signing_out_clears_the_name_and_photo_remembered_on_this_device() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+
+    // Act
+    let signed_out = app.post("/signout", Some(&user), "").await;
+    let ended_all = app.post("/you/end-all", Some(&user), "").await;
+
+    // Assert
+    for response in [&signed_out, &ended_all] {
+        let cleared: Vec<&str> = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .filter(|value| value.contains("Max-Age=0"))
+            .collect();
+        for name in ["sesh_session=", "sesh_name=", "sesh_pic="] {
+            assert!(
+                cleared.iter().any(|value| value.starts_with(name)),
+                "signing out clears {name} so the next person on this device starts fresh"
+            );
+        }
+    }
 }

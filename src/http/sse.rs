@@ -14,6 +14,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize;
 
+use crate::domain::Timestamp;
+use crate::http::auth::AuthSession;
 use crate::state::AppState;
 
 /// How long one long-poll request waits before answering with a keep-alive.
@@ -29,12 +31,18 @@ pub struct EventsQuery {
 }
 
 /// Handles `/events`, replying with the scopes of every change the page has not seen.
-/// A scope of `0` means "the whole board"; otherwise it is a sesh id.
+///
+/// A scope of `0` means "the whole board"; otherwise it is a sesh id. Signed-out requests
+/// get `401`, which also tells `EventSource` to stop reconnecting.
 pub async fn sse_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
 ) -> Response {
+    if AuthSession::from_headers(&headers, &state.config().hmac_secret, Timestamp::now()).is_none()
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let mut version_rx = state.subscribe_version();
     let mut shutdown = state.subscribe_shutdown();
     let last_event_id: Option<u64> = headers

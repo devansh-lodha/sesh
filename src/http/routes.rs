@@ -5,8 +5,10 @@
 //! says what happened and returns to the screen the person came from.
 
 use axum::Router;
-use axum::extract::{Form, Path, Query, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::extract::{Form, Path, Query, Request, State};
+use axum::http::uri::Authority;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{AppendHeaders, Html, IntoResponse as _, Redirect, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -100,6 +102,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sesh/{id}/edit", post(post_edit_sesh))
         .route("/sesh/{id}/end", post(post_end_sesh))
         .fallback(not_found)
+        .layer(middleware::from_fn(refuse_cross_site_posts))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -299,6 +302,46 @@ enum Route {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+/// Refuses form posts that another website made the browser send, a second guard beside
+/// the session cookie's `SameSite=Lax`.
+async fn refuse_cross_site_posts(request: Request, next: Next) -> Response {
+    if request.method() == Method::POST && is_cross_site(&request) {
+        let page = views::layout::render_error_page(
+            StatusCode::FORBIDDEN,
+            "that form came from another website, so Sesh did not act on it",
+        );
+        return (StatusCode::FORBIDDEN, Html(page)).into_response();
+    }
+    next.run(request).await
+}
+
+/// Whether the browser says this request came from somewhere other than Sesh itself.
+///
+/// Current browsers send `Sec-Fetch-Site`, which is trusted when present. Pages here send no
+/// referrer, so their own plain form posts carry `Origin: null`; only a real `Origin` that
+/// differs from the address the request came to counts against older browsers.
+fn is_cross_site(request: &Request) -> bool {
+    let headers = request.headers();
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return !matches!(site.as_bytes(), b"same-origin" | b"none");
+    }
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    if origin == "null" {
+        return false;
+    }
+    let origin_authority = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().authority().map(Authority::as_str));
+    host.is_none_or(|host| !origin_authority.eq_ignore_ascii_case(host))
 }
 
 async fn not_found() -> Response {
@@ -538,6 +581,10 @@ fn signed_out(mode: RunMode) -> Response {
             (
                 header::SET_COOKIE,
                 AuthSession::clear_picture_cookie_header(mode),
+            ),
+            (
+                header::SET_COOKIE,
+                AuthSession::clear_custom_name_cookie_header(mode),
             ),
             (header::LOCATION, String::from("/signin")),
         ]),

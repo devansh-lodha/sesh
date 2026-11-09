@@ -117,6 +117,15 @@ impl AuthSession {
         )
     }
 
+    /// Returns a `Set-Cookie` header value that clears the remembered display name.
+    #[must_use]
+    pub fn clear_custom_name_cookie_header(mode: RunMode) -> String {
+        format!(
+            "{CUSTOM_NAME_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
+            secure_attribute(mode)
+        )
+    }
+
     /// Reads a signed custom display name for `user_id` from request headers, if present.
     #[must_use]
     pub fn custom_name_from_headers(
