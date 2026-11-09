@@ -909,10 +909,21 @@ fn scheduling_in_the_past_is_rejected_and_rescheduling_updates_times() {
         !sesh.is_late_night(),
         "an afternoon sesh ending at 4:00 PM is never flagged as late night"
     );
+    assert!(
+        board
+            .notices_for(guest.id)
+            .iter()
+            .any(|n| n.body.starts_with("Updated")),
+        "a person holding a seat hears that the time moved"
+    );
+    assert!(
+        board.notices_for(host.id).is_empty(),
+        "the host changed the time, so a banner would only repeat what they did"
+    );
 }
 
 #[test]
-fn blocking_and_unblocking_a_person_controls_all_seshes_by_that_host() {
+fn removal_applies_to_that_sesh_only_not_the_hosts_other_seshes() {
     // Arrange
     let mut board = BoardState::new(TEST_SECRET);
     let now = Timestamp::from_secs(MINUTE_START);
@@ -933,20 +944,218 @@ fn blocking_and_unblocking_a_person_controls_all_seshes_by_that_host() {
 
     // Act
     board
-        .block_seat_holder(first_sesh, host.id, seat_id, now)
-        .expect("host blocks seat holder");
-    let join_second_while_blocked = support::join(&mut board, &guest, second_sesh, now);
-    let _ = board.unblock_user(host.id, guest.id);
-    let join_second_after_unblock = support::join(&mut board, &guest, second_sesh, now);
+        .remove_seat_holder(first_sesh, host.id, seat_id, now)
+        .expect("the host removes the guest");
+    let rejoin_same = support::join(&mut board, &guest, first_sesh, now);
+    let join_other = support::join(&mut board, &guest, second_sesh, now);
 
     // Assert
     assert!(
-        join_second_while_blocked.is_err(),
-        "a blocked person cannot join any other sesh by the same host"
+        rejoin_same.is_err(),
+        "a removed person cannot rejoin the sesh they were removed from"
     );
     assert!(
-        join_second_after_unblock.is_ok(),
-        "unblocking lets them join the host's seshes again"
+        join_other.is_ok(),
+        "removal is about one sesh; the same host's other seshes stay open to them"
+    );
+}
+
+#[test]
+fn arrival_and_cant_find_host_wait_for_the_host_to_check_in() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let joiner = support::person("Joiner");
+    let start_at = now.plus_mins(30);
+    let sesh_id = support::post(&mut board, &host, Some(start_at), now.plus_mins(90), 3, now)
+        .expect("scheduled post succeeds");
+    let seat_id = support::join(&mut board, &joiner, sesh_id, now).expect("reserving succeeds");
+    let code_before = board
+        .get_sesh(sesh_id)
+        .and_then(|s| s.arrival_code_for_seat(seat_id, &TEST_SECRET, now))
+        .expect("a code can be worked out");
+
+    // Act
+    let code_entry = board.confirm_arrival_by_code(sesh_id, joiner.id, code_before, now);
+    let host_tap = board.confirm_arrival_by_host(sesh_id, host.id, seat_id, now);
+    let report = board.report_cant_find_host(sesh_id, joiner.id, now);
+    let checked_in_at = start_at.minus_secs(300);
+    let place = Place::try_new("AB 7/103").expect("valid place");
+    board
+        .check_in_sesh(sesh_id, host.id, place, checked_in_at)
+        .expect("check-in in the window succeeds");
+    let code_after = board
+        .get_sesh(sesh_id)
+        .and_then(|s| s.arrival_code_for_seat(seat_id, &TEST_SECRET, checked_in_at))
+        .expect("the seat has a code once live");
+    let live_entry = board.confirm_arrival_by_code(sesh_id, joiner.id, code_after, checked_in_at);
+
+    // Assert
+    assert!(
+        code_entry.is_err(),
+        "nobody can be marked arrived at a spot the host has not confirmed"
+    );
+    assert!(
+        host_tap.is_err(),
+        "the host checks in before marking anyone arrived"
+    );
+    assert!(
+        report.is_err(),
+        "Can't find host before check-in would end the sesh the moment it goes live"
+    );
+    assert!(
+        board
+            .get_sesh(sesh_id)
+            .is_some_and(|s| s.pending_prompt.is_none()),
+        "no prompt is waiting for the host when they check in"
+    );
+    assert!(
+        live_entry.is_ok(),
+        "once the host checks in, the code confirms arrival"
+    );
+}
+
+#[test]
+fn leaving_and_rejoining_does_not_reset_the_code_tries() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START + 30);
+    let host = support::person("Host");
+    let joiner = support::person("Joiner");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 2, now).expect("post succeeds");
+    let first_seat = support::join(&mut board, &joiner, sesh_id, now).expect("join succeeds");
+    let first_code = board
+        .get_sesh(sesh_id)
+        .and_then(|s| s.arrival_code_for_seat(first_seat, &TEST_SECRET, now))
+        .expect("code exists");
+    for _ in 0..MAX_WRONG_CODES {
+        let attempt =
+            board.confirm_arrival_by_code(sesh_id, joiner.id, support::wrong_code(first_code), now);
+        assert!(attempt.is_err(), "a wrong code is always rejected");
+    }
+
+    // Act
+    board
+        .leave_sesh(sesh_id, joiner.id, now)
+        .expect("leaving frees the seat");
+    let second_seat = support::join(&mut board, &joiner, sesh_id, now).expect("rejoin succeeds");
+    let second_code = board
+        .get_sesh(sesh_id)
+        .and_then(|s| s.arrival_code_for_seat(second_seat, &TEST_SECRET, now))
+        .expect("code exists");
+    let right_after_rejoin = board.confirm_arrival_by_code(sesh_id, joiner.id, second_code, now);
+    let host_tap = board.confirm_arrival_by_host(sesh_id, host.id, second_seat, now);
+
+    // Assert
+    assert!(
+        right_after_rejoin.is_err(),
+        "a fresh seat must not bring five fresh guesses, or guessing could win"
+    );
+    assert!(host_tap.is_ok(), "the host's Arrived tap still works");
+}
+
+#[test]
+fn checking_in_early_never_overlaps_a_sesh_still_running() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let first =
+        support::post(&mut board, &host, None, now.plus_mins(60), 2, now).expect("post succeeds");
+    let second = support::post(
+        &mut board,
+        &host,
+        Some(now.plus_mins(60)),
+        now.plus_mins(120),
+        2,
+        now,
+    )
+    .expect("back-to-back seshes do not overlap");
+    let place = Place::try_new("AB 7/103").expect("valid place");
+    let early = now.plus_mins(50);
+
+    // Act
+    let while_first_runs = board.check_in_sesh(second, host.id, place.clone(), early);
+    let live_at_once = board
+        .seshes_hosted_by(host.id)
+        .iter()
+        .filter(|s| s.is_live())
+        .count();
+    board
+        .end_sesh_early(first, host.id, early)
+        .expect("the host ends the first sesh");
+    let after_first_ends = board.check_in_sesh(second, host.id, place, early);
+    let overlapping_post = support::post(&mut board, &host, None, early.plus_mins(5), 2, early);
+
+    // Assert
+    assert!(
+        while_first_runs.is_err(),
+        "checking in early must not make two of your seshes live at once"
+    );
+    assert_eq!(live_at_once, 1, "only one of the host's seshes is live");
+    assert!(
+        after_first_ends.is_ok(),
+        "once the first sesh ends, the early check-in works"
+    );
+    assert_eq!(
+        board.get_sesh(second).map(|s| s.start_at),
+        Some(early),
+        "a sesh that goes live early starts when it went live"
+    );
+    assert!(
+        overlapping_post.is_err(),
+        "a new sesh cannot overlap one that went live early"
+    );
+}
+
+#[test]
+fn an_eleventh_sesh_on_the_board_is_refused() {
+    // Arrange
+    const CAP: u64 = 10;
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let mut first = None;
+    for slot in 0..CAP {
+        let start = now.plus_mins(slot * 60);
+        let start_at = (slot > 0).then_some(start);
+        let id = support::post(&mut board, &host, start_at, start.plus_mins(30), 2, now)
+            .expect("ten seshes at different times are allowed");
+        first.get_or_insert(id);
+    }
+    let eleventh_start = now.plus_mins(CAP * 60);
+
+    // Act
+    let eleventh = support::post(
+        &mut board,
+        &host,
+        Some(eleventh_start),
+        eleventh_start.plus_mins(30),
+        2,
+        now,
+    );
+    board
+        .end_sesh_early(first.expect("the first sesh was posted"), host.id, now)
+        .expect("the host ends one");
+    let after_ending_one = support::post(
+        &mut board,
+        &host,
+        Some(eleventh_start),
+        eleventh_start.plus_mins(30),
+        2,
+        now,
+    );
+
+    // Assert
+    assert!(
+        eleventh.is_err(),
+        "one person can have at most 10 seshes on the board at once"
+    );
+    assert!(
+        after_ending_one.is_ok(),
+        "ending a sesh makes room for another"
     );
 }
 

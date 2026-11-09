@@ -37,7 +37,7 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         SeatStatus::Arrived { arrived_at } => arrived_at,
     };
 
-    let tries_left = seat.code_tries_left();
+    let tries_left = sesh.code_tries_left(seat.user_id);
     let code_section = if sesh.is_scheduled() {
         format!(
             r#"<p class="callout">Your seat is reserved. Once {host} checks in at the spot, the arrival code box will appear here automatically.</p><div class="section">{}</div>"#,

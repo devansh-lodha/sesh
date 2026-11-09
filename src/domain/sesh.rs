@@ -1,6 +1,6 @@
 //! Sesh and seat lifecycle state structures.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,8 +29,10 @@ pub const SEAT_HOLD_TIMEOUT_SECS: u64 = 900;
 /// time it takes to read the host's screen and type.
 pub const CODE_GRACE_SECS: u64 = 10;
 
-/// Wrong code entries allowed per seat before code entry locks and only the host can confirm.
-/// Five tries against 900 possible codes keeps a guesser's odds under 1%.
+/// Wrong code entries allowed per person in a sesh before only the host can confirm.
+///
+/// Five tries against 900 possible codes keeps a guesser's odds under 1%, and leaving and
+/// rejoining never brings fresh tries.
 pub const MAX_WRONG_CODES: u8 = 5;
 
 /// Current lifecycle status of a sesh on the board.
@@ -91,8 +93,6 @@ pub enum SeatStatus {
         eta: EtaMinutes,
         /// Timestamp when the 15-minute hold expires if unconfirmed.
         hold_expires_at: Timestamp,
-        /// Wrong code entries so far; code entry locks at [`MAX_WRONG_CODES`].
-        wrong_codes: u8,
     },
     /// Arrival confirmed via rotating code or host tap; seat is held until the sesh ends.
     Arrived {
@@ -130,15 +130,6 @@ impl Seat {
     pub const fn is_arrived(&self) -> bool {
         matches!(self.status, SeatStatus::Arrived { .. })
     }
-
-    /// Returns how many code entries remain before code entry locks (`0` once arrived).
-    #[must_use]
-    pub const fn code_tries_left(&self) -> u8 {
-        match self.status {
-            SeatStatus::OnTheWay { wrong_codes, .. } => MAX_WRONG_CODES.saturating_sub(wrong_codes),
-            SeatStatus::Arrived { .. } => 0,
-        }
-    }
 }
 
 /// An active sesh on the IITGN board.
@@ -170,6 +161,10 @@ pub struct Sesh {
     pub seats: Vec<Seat>,
     /// People the host removed. They cannot rejoin this sesh; the set is deleted with it.
     pub removed: BTreeSet<UserId>,
+    /// Wrong arrival codes entered so far by each person. Kept here rather than on the seat,
+    /// so leaving and rejoining never resets the tries; deleted with the sesh.
+    #[serde(default)]
+    pub wrong_codes: BTreeMap<UserId, u8>,
     /// Optional active host presence prompt ("Still here?" or "Can't find host").
     pub pending_prompt: Option<HostPrompt>,
 }
@@ -200,6 +195,13 @@ impl Sesh {
     #[must_use]
     pub fn is_full(&self) -> bool {
         self.seats.len() >= usize::from(self.capacity.hard_cap())
+    }
+
+    /// Returns how many code entries `user_id` has left in this sesh before code entry locks.
+    #[must_use]
+    pub fn code_tries_left(&self, user_id: UserId) -> u8 {
+        let used = self.wrong_codes.get(&user_id).copied().unwrap_or(0);
+        MAX_WRONG_CODES.saturating_sub(used)
     }
 
     /// Returns `true` if any part of the sesh falls in late-night hours in IST (22:00 to 06:00).

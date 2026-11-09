@@ -141,6 +141,15 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
     }
     if let Some((sesh, seat)) = view.held {
         let (href, sub) = match seat.status {
+            // The 15-minute hold starts at check-in, so before that only the start matters.
+            SeatStatus::OnTheWay { .. } if sesh.is_scheduled() => (
+                format!("/sesh/{}/on-the-way", sesh.id),
+                format!(
+                    "Seat reserved, starts {} at {}",
+                    sesh.start_at.format_ist_day(now),
+                    time_tag(sesh.start_at)
+                ),
+            ),
             SeatStatus::OnTheWay {
                 hold_expires_at, ..
             } => (

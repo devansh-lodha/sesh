@@ -22,8 +22,6 @@ pub enum JoinState<'a> {
     },
     /// Every seat is held.
     Full,
-    /// The host has not checked in yet.
-    Upcoming,
     /// The host removed the viewer from this sesh.
     Removed,
     /// The viewer is hosting a live sesh of their own.
@@ -212,7 +210,6 @@ fn render_action(view: &DetailView<'_>) -> String {
         JoinState::Full => format!(
             r#"<p class="callout">Every seat is taken. If someone leaves, a seat opens up here.</p>{calendar}"#
         ),
-        JoinState::Upcoming => calendar,
         JoinState::Removed => String::from(
             r#"<p class="callout">The host removed you from this sesh, so you can't rejoin it.</p>"#,
         ),

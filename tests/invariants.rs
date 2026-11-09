@@ -15,6 +15,7 @@ use cs437_saab_hack::domain::{BoardSnapshot, BoardState, Timestamp};
 mod support {
     use std::collections::BTreeSet;
 
+    use cs437_saab_hack::domain::sesh::MAX_WRONG_CODES;
     use cs437_saab_hack::domain::{
         ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
         PostSeshInput, SeatCapacity, SeshId, Timestamp, UserId,
@@ -24,6 +25,8 @@ mod support {
     const PEOPLE: [&str; 6] = ["Asha", "Kabir", "Meera", "Rohan", "Zoya", "Dev"];
     /// Unseen notices kept per person, as the board promises.
     const MAX_NOTICES: usize = 10;
+    /// Seshes one person can have on the board at once, as the board promises.
+    const MAX_HOSTED: usize = 10;
 
     /// xorshift64*: tiny, deterministic, and good enough to explore the state space.
     pub(crate) struct Rng(pub(crate) u64);
@@ -219,10 +222,25 @@ mod support {
                     "{at}: hosting a live sesh means holding no seat elsewhere"
                 );
             }
+            for &used in sesh.wrong_codes.values() {
+                assert!(
+                    used <= MAX_WRONG_CODES,
+                    "{at}: nobody gets more than five code tries in a sesh"
+                );
+            }
         }
 
         for person in cast {
             let hosted = board.seshes_hosted_by(person.id);
+            assert!(
+                hosted.len() <= MAX_HOSTED,
+                "{at}: nobody has more than ten seshes on the board"
+            );
+            let live_hosted = hosted.iter().filter(|sesh| sesh.is_live()).count();
+            assert!(
+                live_hosted <= 1,
+                "{at}: nobody hosts two live seshes at once, even after an early check-in"
+            );
             for (idx, first) in hosted.iter().enumerate() {
                 for second in hosted.iter().skip(idx.saturating_add(1)) {
                     assert!(
