@@ -30,6 +30,8 @@ pub struct BoardView<'a> {
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
     pub held: Option<(&'a Sesh, &'a Seat)>,
+    /// Whether the You tab has a feedback box to link to.
+    pub feedback: bool,
 }
 
 /// Renders the board.
@@ -38,8 +40,13 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     let now = view.ctx.now;
     let version = assets::version();
     let you_button = render_you_button(view);
+    let pilot = if view.feedback {
+        r#"<a class="pilot-pill" href="/you#feedback"><span class="pilot-pill-lead">Early pilot &middot;&nbsp;</span>Feedback</a>"#
+    } else {
+        ""
+    };
     let mut html = format!(
-        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1><a class="pilot-pill" href="/you#feedback"><span class="pilot-pill-lead">Early pilot &middot;&nbsp;</span>Feedback</a>{you_button}</div>"#
+        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{you_button}</div>"#
     );
 
     if let Some(activity) = render_activity(view, now) {

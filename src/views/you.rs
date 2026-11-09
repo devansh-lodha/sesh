@@ -21,6 +21,18 @@ pub struct YouView<'a> {
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
     pub held: Option<(&'a Sesh, &'a Seat)>,
+    /// The feedback box, or `None` when this server has nowhere to send notes.
+    pub feedback: Option<FeedbackBox<'a>>,
+}
+
+/// The feedback box on the You tab.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct FeedbackBox<'a> {
+    /// A note shown again because it could not be sent.
+    pub draft: &'a str,
+    /// Why the last note could not be sent.
+    pub error: Option<&'a str>,
 }
 
 /// Renders the You tab.
@@ -54,10 +66,9 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
         d = checked(Theme::Dark),
     );
 
-    let _ = write!(
-        html,
-        r#"<section class="section" id="feedback"><h2 class="section-title">Early pilot feedback</h2><form class="stack" method="post" action="/you/feedback"><div class="list"><div class="field"><div class="field-head"><label class="field-label" for="feedback-message">Spot a bug or have an idea? Tell us</label><span class="counter" id="feedback-count"></span></div><input id="feedback-message" name="message" type="text" required maxlength="500" data-counter="feedback-count" aria-describedby="feedback-count" autocomplete="off"></div></div><button class="button button-glass" type="submit">Send feedback</button></form></section>"#
-    );
+    if let Some(feedback) = view.feedback {
+        render_feedback(&mut html, feedback);
+    }
 
     let end_all = confirmed_action(
         "/you/end-all",
@@ -165,4 +176,18 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
         );
     }
     html.push_str("</ul></section>");
+}
+
+fn render_feedback(html: &mut String, feedback: FeedbackBox<'_>) {
+    let error = feedback.error.map_or_else(String::new, |msg| {
+        format!(
+            r#"<p class="form-error" role="alert">{}</p>"#,
+            escape_html(msg)
+        )
+    });
+    let _ = write!(
+        html,
+        r#"<section class="section" id="feedback"><h2 class="section-title">Early pilot feedback</h2><form class="stack" method="post" action="/you/feedback">{error}<div class="list"><div class="field"><div class="field-head"><label class="field-label" for="feedback-message">Spot a bug or have an idea? Tell us</label><span class="counter" id="feedback-count"></span></div><input id="feedback-message" name="message" type="text" required maxlength="500" value="{draft}" data-counter="feedback-count" aria-describedby="feedback-count" autocomplete="off"></div></div><button class="button button-glass" type="submit">Send feedback</button><p class="footnote">Notes go to the Sesh team without your name.</p></form></section>"#,
+        draft = escape_html(feedback.draft),
+    );
 }

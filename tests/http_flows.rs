@@ -16,9 +16,11 @@ mod support {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, Response, StatusCode, header};
+    use axum::response::IntoResponse as _;
     use tower::ServiceExt as _;
 
     use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
 
     use cs437_saab_hack::config::{GoogleConfig, RunMode};
     use cs437_saab_hack::domain::{SeshId, Timestamp};
@@ -47,6 +49,13 @@ mod support {
             GoogleConfig::new(CLIENT_ID, "test-client-secret", "http://localhost")
                 .with_endpoints(&format!("{google}/authorize"), &format!("{google}/token")),
         );
+        app_from(config)
+    }
+
+    /// A development app that passes feedback on to `url`.
+    pub(crate) fn test_app_with_feedback(url: &str) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.feedback_url = Some(url.to_owned());
         app_from(config)
     }
 
@@ -238,6 +247,54 @@ mod support {
             out.push(char::from(*ALPHABET.get(index).expect("index below 64")));
         }
         out
+    }
+
+    /// Notes the stand-in sheet received, in order.
+    pub(crate) type Received = Arc<Mutex<Vec<String>>>;
+
+    /// Starts a stand-in for the team's feedback sheet and returns its address and what it
+    /// receives. When `accepting`, it answers a post the way an Apps Script web app does,
+    /// with a redirect to the script's output; otherwise it fails with a server error.
+    pub(crate) async fn fake_sheet(accepting: bool) -> (String, Received) {
+        let received: Received = Arc::new(Mutex::new(Vec::new()));
+        let sheet = Sheet {
+            received: Arc::clone(&received),
+            accepting,
+        };
+        let app = Router::new()
+            .route("/exec", axum::routing::post(sheet_post))
+            .route("/echo", axum::routing::get(sheet_echo))
+            .with_state(sheet);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a local port is free");
+        let address = listener.local_addr().expect("the listener has an address");
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("fake sheet serves");
+        });
+        (format!("http://{address}/exec"), received)
+    }
+
+    #[derive(Clone)]
+    struct Sheet {
+        received: Received,
+        accepting: bool,
+    }
+
+    async fn sheet_post(
+        axum::extract::State(sheet): axum::extract::State<Sheet>,
+        body: String,
+    ) -> axum::response::Response {
+        sheet.received.lock().expect("sheet lock").push(body);
+        if sheet.accepting {
+            axum::response::Redirect::to("/echo").into_response()
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+
+    async fn sheet_echo() -> &'static str {
+        "ok"
     }
 
     pub(crate) async fn body_text(response: Response<Body>) -> String {
@@ -1063,7 +1120,7 @@ async fn stale_seat_urls_and_seat_switching_redirect_gracefully() {
 }
 
 #[tokio::test]
-async fn changing_display_name_and_sending_feedback_update_the_you_tab() {
+async fn changing_display_name_updates_the_you_tab_and_hosted_seshes() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let user = app.cookie("student@iitgn.ac.in", "Oldname");
@@ -1074,13 +1131,6 @@ async fn changing_display_name_and_sending_feedback_update_the_you_tab() {
         .post("/you/name", Some(&user), "first_name=Newname")
         .await;
     let new_cookie = support::set_cookie(&rename, "sesh_session");
-    let feedback = app
-        .post(
-            "/you/feedback",
-            Some(&new_cookie),
-            "message=Love+the+desktop+sidebar",
-        )
-        .await;
     let you_page = app.get("/you", Some(&new_cookie)).await;
     let you_html = support::body_text(you_page).await;
     let host_name = app
@@ -1097,11 +1147,6 @@ async fn changing_display_name_and_sending_feedback_update_the_you_tab() {
         rename.status(),
         StatusCode::SEE_OTHER,
         "changing display name redirects back to You"
-    );
-    assert_eq!(
-        feedback.status(),
-        StatusCode::SEE_OTHER,
-        "submitting feedback redirects back to You"
     );
     assert!(
         you_html.contains("Signed in as Newname"),
@@ -1275,5 +1320,116 @@ async fn quick_ends_land_on_a_quarter_hour_and_typed_times_on_five_minutes() {
         end_at,
         Some(boundary),
         "a typed end two minutes past a boundary is rounded to the nearest 5 minutes"
+    );
+}
+
+#[tokio::test]
+async fn feedback_reaches_the_team_without_a_name_and_is_not_kept() {
+    // Arrange
+    let (url, received) = support::fake_sheet(true).await;
+    let app = support::test_app_with_feedback(&url);
+    let user = app.cookie("meera.r@iitgn.ac.in", "Meera");
+
+    // Act
+    let sent = app
+        .post("/you/feedback", Some(&user), "message=Board+feels+fast")
+        .await;
+    let you_html = support::body_text(app.get("/you", Some(&user)).await).await;
+    let saved = serde_json::to_string(&app.state.snapshot(Timestamp::now()).expect("board"))
+        .expect("snapshot serializes");
+
+    // Assert
+    assert_eq!(
+        sent.status(),
+        StatusCode::SEE_OTHER,
+        "a sent note returns to You"
+    );
+    let notes = received.lock().expect("sheet lock").clone();
+    assert_eq!(
+        notes,
+        vec![String::from(r#"{"message":"Board feels fast"}"#)],
+        "the sheet gets the note and nothing else"
+    );
+    assert!(
+        notes
+            .iter()
+            .all(|note| !note.to_lowercase().contains("meera")),
+        "the note never names who sent it"
+    );
+    assert!(
+        you_html.contains("without your name"),
+        "the sender is told where the note went"
+    );
+    assert!(
+        !saved.contains("Board feels fast"),
+        "Sesh itself keeps no copy of the note"
+    );
+}
+
+#[tokio::test]
+async fn feedback_that_cannot_be_sent_keeps_the_note_and_says_why() {
+    // Arrange
+    let (url, _received) = support::fake_sheet(false).await;
+    let app = support::test_app_with_feedback(&url);
+    let user = app.cookie("meera.r@iitgn.ac.in", "Meera");
+
+    // Act
+    let failed = app
+        .post(
+            "/you/feedback",
+            Some(&user),
+            "message=Search+should+match+places",
+        )
+        .await;
+    let status = failed.status();
+    let html = support::body_text(failed).await;
+
+    // Assert
+    assert_eq!(
+        status,
+        StatusCode::BAD_GATEWAY,
+        "a note the sheet refused is not reported as sent"
+    );
+    assert!(
+        html.contains(r#"value="Search should match places""#),
+        "the typed note is still in the box, ready to send again"
+    );
+    assert!(
+        html.contains("reach the Sesh team"),
+        "the screen says why the note did not go"
+    );
+}
+
+#[tokio::test]
+async fn feedback_box_is_hidden_when_there_is_nowhere_to_send_it() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("meera.r@iitgn.ac.in", "Meera");
+
+    // Act
+    let you_html = support::body_text(app.get("/you", Some(&user)).await).await;
+    let board_html = support::body_text(app.get("/", Some(&user)).await).await;
+    let posted_anyway = app
+        .post("/you/feedback", Some(&user), "message=Hello")
+        .await;
+    let after = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    assert!(
+        !you_html.contains(r#"action="/you/feedback""#),
+        "no feedback box promises to send notes that have nowhere to go"
+    );
+    assert!(
+        !board_html.contains("/you#feedback"),
+        "the board does not point to a feedback box that is not there"
+    );
+    assert_eq!(
+        support::location(&posted_anyway),
+        "/you",
+        "a stray post returns to You"
+    );
+    assert!(
+        after.contains("set up"),
+        "and says feedback is not set up here"
     );
 }

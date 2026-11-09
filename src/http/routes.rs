@@ -16,12 +16,12 @@ use tower_http::trace::TraceLayer;
 
 use crate::config::RunMode;
 use crate::domain::{
-    ArrivalCode, BoardMutation, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote,
-    FirstName, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
+    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
-use crate::http::{auth, google, pwa, sse};
+use crate::http::{auth, feedback, google, pwa, sse};
 use crate::state::AppState;
 use crate::views;
 use crate::views::auth::SignInOptions;
@@ -32,7 +32,7 @@ use crate::views::host::HostView;
 use crate::views::layout::{PageContext, Theme};
 use crate::views::on_way::OnTheWayView;
 use crate::views::post::{PostFormValues, StartChoice};
-use crate::views::you::YouView;
+use crate::views::you::{FeedbackBox, YouView};
 
 /// Scripts, styles, images, and connections come only from Sesh itself (plus Google profile
 /// avatars); the page cannot be framed and forms can only post back to Sesh.
@@ -649,6 +649,7 @@ async fn get_board(
                 upcoming: &upcoming,
                 hosted: &hosted,
                 held,
+                feedback: state.config().feedback_url.is_some(),
             })
         })
         .await?;
@@ -665,10 +666,23 @@ async fn get_you(
     session: AuthSession,
     headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
+    render_you(&state, &session, &headers, FeedbackBox::default())
+        .await
+        .map(Html)
+}
+
+/// Renders the You tab. The feedback box shows only when notes have somewhere to go.
+async fn render_you(
+    state: &AppState,
+    session: &AuthSession,
+    headers: &HeaderMap,
+    feedback: FeedbackBox<'_>,
+) -> Result<String, AppError> {
     let now = Timestamp::now();
     let version = state.version();
-    let theme = theme_of(&headers);
-    let html = state
+    let theme = theme_of(headers);
+    let feedback = state.config().feedback_url.is_some().then_some(feedback);
+    state
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             let hosted = board.seshes_hosted_by(session.user_id);
@@ -680,10 +694,10 @@ async fn get_you(
                 first_name: &session.first_name,
                 hosted: &hosted,
                 held,
+                feedback,
             })
         })
-        .await?;
-    Ok(Html(html))
+        .await
 }
 
 async fn post_change_name(
@@ -742,30 +756,42 @@ async fn post_change_name(
         .into_response())
 }
 
+/// Passes a note on to the team without the sender's name. If it cannot be sent, the You
+/// tab comes back with the note still typed and the reason above it.
 async fn post_feedback(
     State(state): State<AppState>,
     session: AuthSession,
+    headers: HeaderMap,
     Form(form): Form<FeedbackForm>,
 ) -> Result<Response, AppError> {
     let now = Timestamp::now();
+    let Some(url) = state.config().feedback_url.as_deref() else {
+        let off = AppError::Conflict(String::from("feedback isn't set up on this server"));
+        return explain_failure(&state, &session, now, "Couldn't send feedback", off, "/you");
+    };
     let message = match FeedbackMessage::try_new(&form.message) {
         Ok(msg) => msg,
         Err(err) => {
             return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
         }
     };
-    state
-        .act(now, |board| {
-            board.submit_feedback(session.first_name.clone(), &message, now);
-            board.push_flash(
-                session.user_id,
-                now,
-                "Thanks for the feedback",
-                "Your note was saved for the Sesh team.",
-            );
-            Ok(((), BoardMutation::default()))
-        })
-        .await?;
+    if let Err(err) = feedback::send(url, &message).await {
+        tracing::warn!(error = %err, "feedback could not be passed on");
+        let kept = FeedbackBox {
+            draft: &form.message,
+            error: Some(
+                "Couldn't reach the Sesh team, so your note is still here. Try again in a moment.",
+            ),
+        };
+        let html = render_you(&state, &session, &headers, kept).await?;
+        return Ok((StatusCode::BAD_GATEWAY, Html(html)).into_response());
+    }
+    state.flash(
+        session.user_id,
+        now,
+        "Thanks for the feedback",
+        "It went to the Sesh team without your name.",
+    );
     Ok(Redirect::to("/you").into_response())
 }
 

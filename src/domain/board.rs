@@ -10,9 +10,8 @@ use crate::domain::sesh::{
     STILL_HERE_INTERVAL_SECS, Seat, SeatStatus, Sesh, SeshStatus,
 };
 use crate::domain::types::{
-    DailyTotals, Description, EtaMinutes, FeedbackEntry, FeedbackMessage,
-    FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS, NOTICE_TTL_SECS, Notice, Place, SeatCapacity,
-    SeatId, SeshId, Timestamp, UserId,
+    DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
+    NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 
@@ -29,9 +28,6 @@ const PAST_START_GRACE_SECS: u64 = 300;
 /// for a sesh every day of the week, too few for one account to fill the board.
 const MAX_SESHES_PER_HOST: usize = 10;
 
-/// Most pilot feedback notes kept in memory.
-const MAX_FEEDBACK_ENTRIES: usize = 500;
-
 /// The live board saved across a restart, so a deploy drops no one's sesh or seat. The
 /// signing secret comes from configuration and daily totals have their own file, so
 /// neither is included.
@@ -44,8 +40,6 @@ pub struct BoardSnapshot {
     next_seat_id: u64,
     seshes: Vec<Sesh>,
     notices: Vec<SavedNotices>,
-    #[serde(default)]
-    feedback: Vec<FeedbackEntry>,
 }
 
 impl BoardSnapshot {
@@ -64,7 +58,7 @@ impl BoardSnapshot {
     /// Returns `true` when there is nothing worth saving.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.seshes.is_empty() && self.notices.is_empty() && self.feedback.is_empty()
+        self.seshes.is_empty() && self.notices.is_empty()
     }
 
     /// Returns how many seshes the snapshot holds.
@@ -193,7 +187,6 @@ pub struct BoardState {
     next_seat_id: u64,
     seshes: BTreeMap<SeshId, Sesh>,
     notices: BTreeMap<UserId, Vec<Notice>>,
-    feedback: Vec<FeedbackEntry>,
     daily_totals: BTreeMap<String, DailyTotals>,
 }
 
@@ -216,7 +209,6 @@ impl BoardState {
             next_seat_id: 1,
             seshes: BTreeMap::new(),
             notices: BTreeMap::new(),
-            feedback: Vec::new(),
             daily_totals,
         }
     }
@@ -250,7 +242,6 @@ impl BoardState {
             next_seat_id: self.next_seat_id,
             seshes: self.seshes.values().cloned().collect(),
             notices,
-            feedback: self.feedback.clone(),
         }
     }
 
@@ -278,7 +269,6 @@ impl BoardState {
         self.next_seat_id = next_seat_id;
         self.seshes = seshes;
         self.notices = notices;
-        self.feedback = snapshot.feedback;
     }
 
     /// Returns a specific active sesh by ID, if it exists.
@@ -1125,29 +1115,6 @@ impl BoardState {
             }
         }
         mutation
-    }
-
-    /// Records an early-pilot feedback note from a signed-in user.
-    pub fn submit_feedback(
-        &mut self,
-        first_name: FirstName,
-        message: &FeedbackMessage,
-        now: Timestamp,
-    ) {
-        if self.feedback.len() >= MAX_FEEDBACK_ENTRIES {
-            drop(self.feedback.remove(0));
-        }
-        self.feedback.push(FeedbackEntry {
-            created_at: now,
-            first_name,
-            message: message.as_str().to_owned(),
-        });
-    }
-
-    /// Returns all collected pilot feedback entries.
-    #[must_use]
-    pub fn feedback_entries(&self) -> &[FeedbackEntry] {
-        &self.feedback
     }
 
     /// Host removes a seat holder without giving a reason. The removed person cannot rejoin

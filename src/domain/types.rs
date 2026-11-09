@@ -798,18 +798,6 @@ impl fmt::Display for FeedbackMessage {
     }
 }
 
-/// One feedback item submitted during the campus pilot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct FeedbackEntry {
-    /// Timestamp when the feedback was sent.
-    pub created_at: Timestamp,
-    /// First name of the person who sent it.
-    pub first_name: FirstName,
-    /// Feedback text.
-    pub message: String,
-}
-
 /// Computes RFC 2104 HMAC-SHA256 in pure safe Rust using `sha2::Sha256`.
 #[must_use]
 pub fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {

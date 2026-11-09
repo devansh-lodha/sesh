@@ -89,6 +89,9 @@ pub struct AppConfig {
     pub daily_totals_path: Option<PathBuf>,
     /// Where the live board waits across a restart; `None` starts empty every time.
     pub board_snapshot_path: Option<PathBuf>,
+    /// Where pilot feedback notes are sent, such as a Google Sheet's Apps Script web app;
+    /// `None` hides the feedback box.
+    pub feedback_url: Option<String>,
 }
 
 /// Reasons the server refuses to start with the current environment.
@@ -107,18 +110,21 @@ pub enum ConfigError {
     /// Production links and secure cookies need the public HTTPS address.
     #[error("SESH_PUBLIC_URL must be set to the https:// address of the site in production")]
     MissingPublicUrl,
+    /// Feedback notes must not travel over plain HTTP in production.
+    #[error("SESH_FEEDBACK_URL must be an https:// address in production")]
+    InsecureFeedbackUrl,
 }
 
 impl AppConfig {
     /// Builds the configuration from CLI arguments (`--port 4000` or `4000`) and environment
     /// variables: `PORT`, `HOST`, `SESH_DEV`, `SESH_HMAC_SECRET`, `SESH_PUBLIC_URL`,
     /// `SESH_DEMO_SESHES`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-    /// `SESH_DAILY_TOTALS_PATH`, and `SESH_SNAPSHOT_PATH`.
+    /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, and `SESH_FEEDBACK_URL`.
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError`] if production lacks a strong secret or an `https://` public
-    /// URL, or if only half of the Google client is set.
+    /// Returns [`ConfigError`] if production lacks a strong secret, an `https://` public
+    /// URL, or an `https://` feedback address, or if only half of the Google client is set.
     pub fn from_env() -> Result<Self, ConfigError> {
         let port = parse_cli_port()
             .or_else(|| env::var("PORT").ok()?.parse().ok())
@@ -168,6 +174,12 @@ impl AppConfig {
             env::var("SESH_SNAPSHOT_PATH")
                 .map_or_else(|_| PathBuf::from("logs/board_snapshot.json"), PathBuf::from),
         );
+        let feedback_url = match (env_value("SESH_FEEDBACK_URL"), mode) {
+            (Some(url), RunMode::Production) if !url.starts_with("https://") => {
+                return Err(ConfigError::InsecureFeedbackUrl);
+            }
+            (url, RunMode::Production | RunMode::Development) => url,
+        };
 
         Ok(Self {
             bind_addr: SocketAddr::new(host, port),
@@ -178,6 +190,7 @@ impl AppConfig {
             seed_demo_seshes: env_flag("SESH_DEMO_SESHES"),
             daily_totals_path,
             board_snapshot_path,
+            feedback_url,
         })
     }
 
@@ -194,6 +207,7 @@ impl AppConfig {
             seed_demo_seshes: false,
             daily_totals_path: None,
             board_snapshot_path: None,
+            feedback_url: None,
         }
     }
 
