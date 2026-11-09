@@ -2,8 +2,8 @@
 //! who sent it.
 //!
 //! The note is posted as `{"message": "..."}` to the configured address and is never kept
-//! by Sesh. A Google Apps Script web app that appends each note to a sheet is the intended
-//! receiver; `README.md` has the setup.
+//! by Sesh. The intended receiver is `deploy/feedback-sheet.gs`, a Google Apps Script web
+//! app that adds each note to a sheet.
 
 use std::time::Duration;
 

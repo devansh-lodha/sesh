@@ -64,7 +64,8 @@ deploy/
 ├── setup.sh             # One-time server setup: Caddy, sesh user, folders, service, env file
 ├── activate.sh          # Switches to an uploaded release; rolls back if the health check fails
 ├── sesh.service         # Hardened systemd unit
-└── sesh.env.example     # Production environment template
+├── sesh.env.example     # Production environment template
+└── feedback-sheet.gs    # Apps Script web app that adds feedback notes to the team's sheet
 .github/workflows/
 └── deploy.yml           # Push to main: fmt, clippy, test, release build, upload, activate
 ```
