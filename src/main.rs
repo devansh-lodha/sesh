@@ -47,6 +47,16 @@ async fn main() -> ExitCode {
     let snapshot_path = config.board_snapshot_path.clone();
     let app_state = AppState::with_daily_totals(config, totals);
 
+    // Listen before touching the saved board: reading it deletes it, so a start that
+    // cannot listen must leave it for the next one.
+    let listener = match TcpListener::bind(bind_addr).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            tracing::error!(error = %err, address = %bind_addr, "failed to bind tcp listener");
+            return ExitCode::FAILURE;
+        }
+    };
+
     // A deploy restarts the server; the board saved on the way down picks up where it was.
     let mut restored = false;
     if let Some(path) = snapshot_path.as_deref()
@@ -70,14 +80,6 @@ async fn main() -> ExitCode {
 
     let mut tasks = JoinSet::new();
     tasks.spawn(run_ticker(app_state.clone()).instrument(tracing::info_span!("ticker")));
-
-    let listener = match TcpListener::bind(bind_addr).await {
-        Ok(listener) => listener,
-        Err(err) => {
-            tracing::error!(error = %err, address = %bind_addr, "failed to bind tcp listener");
-            return ExitCode::FAILURE;
-        }
-    };
     tracing::info!(address = %bind_addr, "sesh server listening");
 
     let shutdown_state = app_state.clone();

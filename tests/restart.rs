@@ -68,6 +68,35 @@ mod support {
     pub(crate) fn fresh_state() -> AppState {
         AppState::new(AppConfig::for_testing())
     }
+
+    /// Runs the real server binary with only `vars` set and waits up to 20 seconds for it
+    /// to exit, returning whether it exited successfully. A server that keeps running is
+    /// killed and counts as a failure of this check.
+    pub(crate) fn run_server_until_exit(vars: &[(&str, &str)]) -> Option<bool> {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cs437-saab-hack"));
+        command
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for &(name, value) in vars {
+            command.env(name, value);
+        }
+        let mut child = command.spawn().expect("the server binary starts");
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(20) {
+            if let Some(status) = child.try_wait().expect("the server can be polled") {
+                return Some(status.success());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(child.kill());
+        drop(child.wait());
+        None
+    }
 }
 
 #[tokio::test]
@@ -121,6 +150,63 @@ async fn saved_board_comes_back_after_a_restart_and_ids_keep_counting() {
     assert!(
         after.version() > version,
         "live-update numbering continues, so open pages keep updating"
+    );
+}
+
+#[tokio::test]
+async fn failed_start_keeps_the_saved_board_for_the_next_start() {
+    // Arrange: the last run saved a board, and the port the next run needs is taken.
+    let scratch = support::ScratchDir::new("restart-failed-start");
+    let path = scratch.path().join("board.json");
+    let totals = scratch.path().join("totals.json");
+    let now = Timestamp::now();
+    let before = support::fresh_state();
+    let sesh_id = support::post(&before, "Kabir", now).await;
+    let saved = before.snapshot(now).expect("the board can be read");
+    state::save_board_snapshot(&path, &saved)
+        .await
+        .expect("the board saves");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port is free");
+    let port = taken
+        .local_addr()
+        .expect("the listener has an address")
+        .port()
+        .to_string();
+
+    // Act
+    let snapshot_path = path.to_string_lossy().into_owned();
+    let totals_path = totals.to_string_lossy().into_owned();
+    let exit = tokio::task::spawn_blocking(move || {
+        support::run_server_until_exit(&[
+            ("SESH_DEV", "1"),
+            ("HOST", "127.0.0.1"),
+            ("PORT", &port),
+            ("SESH_SNAPSHOT_PATH", &snapshot_path),
+            ("SESH_DAILY_TOTALS_PATH", &totals_path),
+        ])
+    })
+    .await
+    .expect("the server run finishes");
+    drop(taken);
+    let next_start = state::take_board_snapshot(&path, now.plus_secs(5)).await;
+
+    // Assert
+    assert_eq!(
+        exit,
+        Some(false),
+        "a server that cannot listen stops with an error"
+    );
+    assert_eq!(
+        next_start.and_then(|waiting| {
+            let after = support::fresh_state();
+            after.restore(waiting).ok()?;
+            after
+                .with_board(|board| board.get_sesh(sesh_id).map(|sesh| sesh.id))
+                .ok()
+                .flatten()
+        }),
+        Some(sesh_id),
+        "the saved board waits for the next start instead of being lost"
     );
 }
 
