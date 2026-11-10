@@ -4,7 +4,7 @@ People outside our group who used the live app at https://seshx.app for its real
 
 | # | Who (first name or role) | When | What they did | What confused them |
 | --- | --- | --- | --- | --- |
-| 1 | | | | |
+| 1 | Prof. Neeldhara (course instructor) | 10 Nov 2026 | Reviewed the live app and opened the new sesh form to post one | Whether the number of seats counts the host or only other people ([#18](https://github.com/devansh-lodha/cs437-saab-hack/issues/18)) |
 | 2 | | | | |
 | 3 | | | | |
 | 4 | | | | |
@@ -14,4 +14,4 @@ People outside our group who used the live app at https://seshx.app for its real
 
 The confusion we fixed, the users who ran into it, and the pull request that fixed it.
 
-- 
+- Seat count (Prof. Neeldhara, #18): the post form now says "Seats for others" with the help line "Not counting you", and the host badge and sesh page say "left" to match the board. [PR #22](https://github.com/devansh-lodha/cs437-saab-hack/pull/22), statement S44.
