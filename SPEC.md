@@ -75,6 +75,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S50 | A maybe ends 30 minutes after it is said, or 30 minutes after the start for an upcoming sesh. | domain_lifecycle::a_maybe_runs_out_30_minutes_after_it_is_said_or_after_the_start |
 | S51 | A person can say maybe to at most 3 seshes at once, and never to their own sesh, a full one, or one they were removed from. | domain_lifecycle::maybes_are_limited_to_three_and_refused_where_a_seat_could_not_be_taken |
 | S52 | People who said maybe are told when the sesh is cancelled or ends early, and get no other notices. | domain_lifecycle::maybes_hear_only_about_cancelling_or_ending_early |
+| S53 | The seat count is typed as a number, with No limit as a separate choice, and a count outside 1 to 20 is refused with the reason and everything typed kept. | http_flows::seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice |
 
 ## Measured by hand, not yet a statement
 

@@ -109,28 +109,9 @@ pub fn render_post_screen(
         checked(values.until == "other")
     );
 
-    let mut seats = String::new();
-    for count in 1..=MAX_SEATS {
-        let value = count.to_string();
-        let selected = if values.seats == value {
-            " selected"
-        } else {
-            ""
-        };
-        let _ = write!(
-            seats,
-            r#"<option value="{value}"{selected}>{value}</option>"#
-        );
-    }
-    let open_selected = if values.seats == "open" {
-        " selected"
-    } else {
-        ""
-    };
-    let _ = write!(
-        seats,
-        r#"<option value="open"{open_selected}>No limit</option>"#
-    );
+    // A typed number replaces a 21-item list that was hard to read and scroll on phones.
+    let no_limit = values.seats == "open";
+    let seats_typed = if no_limit { "" } else { values.seats.as_str() };
 
     let body = format!(
         r#"<form class="form" method="post" action="/post" id="post-form">
@@ -145,7 +126,8 @@ pub fn render_post_screen(
 <div class="field field-later"><div class="field-head"><label class="field-label" for="start_at">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="start_at" type="datetime-local" name="start_at" value="{start_at}" data-min="{min}" data-max="{max}" data-start-input></div>
 <div class="field"><span class="field-label" id="until-label">Until</span><div class="segmented" role="radiogroup" aria-labelledby="until-label" data-until-options>{until}</div></div>
 <div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"{end_edited}></div>
-<div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you</span></div><select id="seats" name="seats" class="select" aria-describedby="seats-hint">{seats}</select></div>
+<div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you, 1 to {MAX_SEATS}</span></div><input id="seats" name="seats" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" class="seats-input" value="{seats_typed}" aria-describedby="seats-hint" autocomplete="off"></div>
+<div class="field field-row field-check"><label class="field-label" for="seats_open">No limit</label><input type="checkbox" id="seats_open" name="seats_open" value="1"{open_checked}></div>
 </div>
 <p class="footnote">Use a public spot, not a hostel room. Academic Block rooms follow the <a href="https://ims.iitgn.ac.in/" target="_blank" rel="noopener noreferrer">Room Booking System</a>.</p>
 <p class="footnote">Follow your course's collaboration rules and any lab rules.</p>
@@ -156,6 +138,8 @@ pub fn render_post_screen(
         finder = escape_html(&values.finder_note),
         now_checked = checked(values.start == StartChoice::Now),
         later_checked = checked(values.start == StartChoice::Later),
+        seats_typed = escape_html(seats_typed),
+        open_checked = checked(no_limit),
         start_at = escape_html(&values.start_at),
         // No `step`: Android pickers offer every minute, and a step check would refuse
         // them. The server rounds to 5 minutes instead.

@@ -1738,3 +1738,76 @@ async fn host_sees_how_many_said_maybe_but_not_who() {
         "nobody but the host sees the count"
     );
 }
+
+#[tokio::test]
+async fn seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let first = app.cookie("first@iitgn.ac.in", "Asha");
+    let second = app.cookie("second@iitgn.ac.in", "Kabir");
+    let third = app.cookie("third@iitgn.ac.in", "Meera");
+    let base = "place=Library&start_mode=now&until=120";
+
+    // Act
+    let form = support::body_text(app.get("/post", Some(&first)).await).await;
+    let typed = app
+        .post(
+            "/post",
+            Some(&first),
+            &format!("description=Typed&{base}&seats=7"),
+        )
+        .await;
+    let unlimited = app
+        .post(
+            "/post",
+            Some(&second),
+            &format!("description=Unlimited&{base}&seats=&seats_open=1"),
+        )
+        .await;
+    let too_many = app
+        .post(
+            "/post",
+            Some(&third),
+            &format!("description=Too+many&{base}&seats=25"),
+        )
+        .await;
+    let too_many_status = too_many.status();
+    let refused = support::body_text(too_many).await;
+    let capacities = app
+        .state
+        .with_board(|board| {
+            [SeshId::new(1), SeshId::new(2)].map(|id| board.get_sesh(id).map(|s| s.capacity))
+        })
+        .expect("lock ok");
+
+    // Assert
+    assert!(
+        form.contains(r#"id="seats" name="seats" type="text" inputmode="numeric""#)
+            && !form.contains("<select"),
+        "seats are a number box that opens the number pad, not a long list"
+    );
+    assert!(
+        form.contains(r#"name="seats_open" value="1">"#),
+        "No limit is its own choice, unticked by default"
+    );
+    assert_eq!(
+        (typed.status(), unlimited.status()),
+        (StatusCode::SEE_OTHER, StatusCode::SEE_OTHER),
+        "a typed count and No limit both post"
+    );
+    assert_eq!(
+        capacities,
+        [
+            Some(SeatCapacity::try_new(7).expect("7 seats is valid")),
+            Some(SeatCapacity::open())
+        ],
+        "the sesh takes the typed count, or anyone when No limit is ticked"
+    );
+    assert!(
+        too_many_status.is_client_error()
+            && refused.contains("between 1 and 20")
+            && refused.contains(r#"value="25""#)
+            && refused.contains("Too many"),
+        "a count above 20 is refused with the reason, keeping what was typed"
+    );
+}
