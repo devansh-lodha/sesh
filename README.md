@@ -1,6 +1,8 @@
 # Sesh
 
-A live board for IITGN: post what you're doing and where, others walk over to join, and the app steps back. User and testable statements: [SPEC.md](SPEC.md). Product: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+A live board for IITGN: post what you're doing and where, others walk over to join, and the app steps back. User and testable statements: [SPEC.md](SPEC.md). Product: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md). Who has used it: [USERS.md](USERS.md).
+
+Live at **https://seshx.app**. Sign in with an `@iitgn.ac.in` Google account.
 
 Needs the latest stable Rust from https://rustup.rs. Nothing else to install.
 
@@ -44,4 +46,8 @@ cargo fmt --check && cargo clippy --all-targets --all-features && cargo test && 
 
 ## Deploy
 
-Production needs `SESH_HMAC_SECRET` and an `https://` `SESH_PUBLIC_URL`. Every push to `main` runs the checks and deploys through `.github/workflows/deploy.yml`; `deploy/` holds the service, environment template, release scripts, and the feedback sheet script.
+Sesh runs at https://seshx.app on a single Linux VM: Caddy serves HTTPS and passes requests to the `sesh` systemd service on `127.0.0.1:3000`.
+
+How a deploy happens: every merge to `main` starts [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). It runs `cargo fmt --check`, `cargo clippy`, and `cargo test`. If any of them fails, it stops and the live site is not changed. Otherwise it builds a release binary, copies it to a new folder under `/srv/sesh/releases/` on the VM over SSH, and runs [`deploy/activate.sh`](deploy/activate.sh). That script points `/srv/sesh/current` at the new release, restarts the service, and waits for `/health` to answer. If it doesn't answer within 15 seconds, the previous release is restored and the run fails. Live seshes and seats survive the restart (S33). Each run is under the repository's Actions tab.
+
+Production needs `SESH_HMAC_SECRET` and an `https://` `SESH_PUBLIC_URL`. `deploy/` holds the service, environment template, release scripts, and the feedback sheet script. To roll back by hand, run `bash /srv/sesh/releases/<older-release>/activate.sh <older-release>` as the `sesh` user.
