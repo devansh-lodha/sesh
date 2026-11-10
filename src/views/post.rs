@@ -145,7 +145,7 @@ pub fn render_post_screen(
 <div class="field field-later"><div class="field-head"><label class="field-label" for="start_at">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="start_at" type="datetime-local" name="start_at" value="{start_at}" data-min="{min}" data-max="{max}" data-start-input></div>
 <div class="field"><span class="field-label" id="until-label">Until</span><div class="segmented" role="radiogroup" aria-labelledby="until-label" data-until-options>{until}</div></div>
 <div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"{end_edited}></div>
-<div class="field field-row"><label class="field-label" for="seats">Seats</label><select id="seats" name="seats" class="select">{seats}</select></div>
+<div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you</span></div><select id="seats" name="seats" class="select" aria-describedby="seats-hint">{seats}</select></div>
 </div>
 <p class="footnote">Use a public spot, not a hostel room. Academic Block rooms follow the <a href="https://ims.iitgn.ac.in/" target="_blank" rel="noopener noreferrer">Room Booking System</a>.</p>
 <p class="footnote">Follow your course's collaboration rules and any lab rules.</p>

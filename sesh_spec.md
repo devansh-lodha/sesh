@@ -28,7 +28,7 @@ Post a sesh:
 2. Write where, the way you would tell a friend.
 3. Optionally, add how to find you (up to 60 characters).
 4. Pick a start (now, or any time in the next 7 days) and an end: one of three clock times about 1, 2, and 3 hours later, or Other for any end time.
-5. Set the seats (1 to 20, or No limit), then post.
+5. Set the seats for others (1 to 20, or No limit; the host is not counted), then post.
 
 The fields carry labels but no example text, so the words are the poster's own. The form starts at now, about an hour, and 3 seats, so a typical post is two lines and one tap. If anything is wrong, the form says what and keeps everything typed.
 
@@ -79,7 +79,7 @@ A scheduled sesh goes live only when its host checks in, and is cancelled if the
 | --- | --- |
 | Description length | 100 characters |
 | How to find you | Optional, 60 characters |
-| Seats per sesh | 1 to 20, or no limit (an open sesh takes up to 200, which keeps arrival codes unique) |
+| Seats per sesh | 1 to 20, or no limit (an open sesh takes up to 200, which keeps arrival codes unique); seats are for others and never count the host, and every "left" count means seats still open to others |
 | Scheduling ahead | Up to 7 days |
 | Sesh length | Chosen at posting (up to 12 hours); the host can extend by up to 12 hours at a time, set any later end, or end early |
 | Time rounding | Quick end choices to the nearest 15 minutes; typed times to 5 minutes |

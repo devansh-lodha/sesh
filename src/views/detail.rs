@@ -155,7 +155,7 @@ fn seat_summary(sesh: &Sesh) -> String {
         }
         dots.push_str("</span>");
     }
-    format!(r#"<span class="seat-meter">{dots}<span>{free} of {limit} free</span></span>"#)
+    format!(r#"<span class="seat-meter">{dots}<span>{free} of {limit} left</span></span>"#)
 }
 
 fn render_action(view: &DetailView<'_>) -> String {
