@@ -31,6 +31,11 @@
   // Quick end times round to the nearest quarter hour, as the server does.
   var QUICK_END_STEP_SECS = 900;
   var START_STEP_SECS = 300;
+  // A host's list of past seshes is opt-in and lives only in this device's storage; the
+  // server keeps none.
+  var HISTORY_KEY = "sesh-history";
+  var HISTORY_ON_KEY = "sesh-history-on";
+  var HISTORY_MAX = 200;
 
   // Phones set to a 24-hour clock get "18:30"; everyone else keeps the server's "6:30 PM".
   var use24h = (function () {
@@ -365,6 +370,121 @@
     }
   }
 
+  // Storage can be missing or throw (private modes, blocked site data), so every access is
+  // guarded and history simply stays unavailable.
+  function storageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function storageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function storageWorks() {
+    if (!storageSet("sesh-probe", "1")) return false;
+    try { window.localStorage.removeItem("sesh-probe"); } catch (err) {}
+    return true;
+  }
+
+  function historyOn() {
+    return storageGet(HISTORY_ON_KEY) === "1";
+  }
+
+  function readHistory() {
+    try {
+      var list = JSON.parse(storageGet(HISTORY_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function clearHistory() {
+    try {
+      window.localStorage.removeItem(HISTORY_KEY);
+      window.localStorage.removeItem(HISTORY_ON_KEY);
+    } catch (err) {}
+  }
+
+  // Copies the live host page's sesh into history. The joined count keeps its highest
+  // value, so someone leaving early still counts as having joined.
+  function recordHistory() {
+    var marker = document.querySelector("[data-history]");
+    if (!marker || !historyOn()) return;
+    var id = marker.getAttribute("data-history");
+    var joined = parseInt(marker.getAttribute("data-joined"), 10) || 0;
+    var list = readHistory();
+    var kept = [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || typeof item !== "object") continue;
+      if (item.id === id) joined = Math.max(joined, item.joined || 0);
+      else kept.push(item);
+    }
+    kept.unshift({
+      id: id,
+      what: marker.getAttribute("data-what") || "",
+      start: parseInt(marker.getAttribute("data-start"), 10) || 0,
+      end: parseInt(marker.getAttribute("data-end"), 10) || 0,
+      joined: joined
+    });
+    storageSet(HISTORY_KEY, JSON.stringify(kept.slice(0, HISTORY_MAX)));
+  }
+
+  function historyDay(secs) {
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short"
+      }).format(new Date(secs * 1000));
+    } catch (err) {
+      return new Date((secs + IST_OFFSET_SECS) * 1000).toISOString().slice(0, 10);
+    }
+  }
+
+  function renderHistory() {
+    var section = document.querySelector("[data-history-section]");
+    if (!section || !storageWorks()) return;
+    section.hidden = false;
+    var on = historyOn();
+    var radio = section.querySelector('input[name="history"][value="' + (on ? "on" : "off") + '"]');
+    if (radio) radio.checked = true;
+    var list = section.querySelector("[data-history-list]");
+    var empty = section.querySelector("[data-history-empty]");
+    var items = on ? readHistory() : [];
+    items.sort(function (a, b) { return (b.start || 0) - (a.start || 0); });
+    while (list.firstChild) list.removeChild(list.firstChild);
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var li = document.createElement("li");
+      li.className = "row row-static";
+      var text = document.createElement("span");
+      text.className = "row-text";
+      var title = document.createElement("span");
+      title.className = "row-title";
+      title.textContent = String(item.what || "");
+      var sub = document.createElement("span");
+      sub.className = "row-sub";
+      var count = item.joined || 0;
+      sub.textContent = historyDay(item.start) + ", " + clockText(item.start) + " to " +
+        clockText(item.end) + ", " + (count === 0 ? "nobody joined" : count + " joined");
+      text.appendChild(title);
+      text.appendChild(sub);
+      li.appendChild(text);
+      list.appendChild(li);
+    }
+    list.hidden = items.length === 0;
+    empty.hidden = !on || items.length > 0;
+  }
+
   function toast(text) {
     var el = document.createElement("div");
     el.className = "toast glass";
@@ -474,6 +594,8 @@
       });
     }
 
+    recordHistory();
+    renderHistory();
     syncPostFields();
     syncScroll();
     syncWakeLock();
@@ -556,6 +678,10 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (!(form instanceof HTMLFormElement) || form.getAttribute("method") === "dialog") return;
+    if (form.hasAttribute("data-history-form")) {
+      ev.preventDefault();
+      return;
+    }
     var startInputs = form.querySelectorAll("[data-start-input]");
     for (var s = 0; s < startInputs.length; s++) {
       validateStartInput(startInputs[s]);
@@ -574,6 +700,8 @@
       return;
     }
     submitting = true;
+    var formAction = form.getAttribute("action") || "";
+    if (formAction.indexOf("/signout") !== -1 || formAction.indexOf("/you/end-all") !== -1) clearHistory();
     // Submit post-redirect-get forms via fetch and replace the current history entry so
     // back gestures never step through stale form submissions or /post sheets.
     var method = (form.getAttribute("method") || "get").toLowerCase();
@@ -659,6 +787,12 @@
     var input = ev.target;
     if (!(input instanceof HTMLInputElement) || !input.form) return;
     var form = input.form;
+    if (form.hasAttribute("data-history-form")) {
+      if (input.value === "on") storageSet(HISTORY_ON_KEY, "1");
+      else clearHistory();
+      renderHistory();
+      return;
+    }
     if (form.hasAttribute("data-autosave")) {
       if (input.name === "theme") applyTheme(input.value);
       fetch(form.action, {

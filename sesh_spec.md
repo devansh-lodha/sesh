@@ -9,7 +9,7 @@ Sesh is a live board where anyone at IITGN posts what they are doing and where, 
 The app exists to start in-person meetings, not to host them. Every rule in this spec protects that.
 
 - Every sesh happens in person; the app only gets people there.
-- Nothing about a person is kept: seshes and seats delete themselves when they end.
+- Nothing about a person is kept on Sesh's server: seshes and seats delete themselves when they end. A host who wants a record can turn on a list of seshes they hosted, kept only on their own device.
 - A sesh says what you are doing, not what you can teach, so no one needs to be an expert to post.
 - Every sesh is visible to everyone at IITGN; nothing limits who can see or join, except that a host can remove someone from their own sesh.
 - Anyone walking over can trust the host is there: hosts check in, and the app checks back.
@@ -143,6 +143,7 @@ The board is an installable web app. Its Now tab shows the one thing that needs 
 | Appearance choice | A cookie on the device saying light or dark; absent means follow the phone |
 | Display name choice | A signed cookie on the device holding the one word shown instead of the Google first name; cleared on sign-out |
 | Profile photo | The address of the person's Google photo, in a signed cookie on the device, shown only to them; cleared on sign-out and after 7 days |
+| Hosted history (opt-in) | Off by default. When on, each sesh the person hosts (description, day and times, and how many people arrived; no names or places) is saved in their own device's storage, never sent to the server, and shown only on their You tab; turning it off, signing out, or ending all activity deletes it |
 | Feedback note | Only the text, sent to the team's feedback sheet with no name; Sesh keeps no copy |
 | Board saved across a restart | Written only when the server stops, deleted as soon as the next start is listening, and ignored if more than 15 minutes old |
 | Daily totals (seshes, seats, arrivals) | Counts only, never linked to people; kept on the server to evaluate the pilot |
@@ -161,7 +162,7 @@ A floating tab bar switches between Now and You, with a separate Post button bes
 6. Sesh detail: description, where, time, seats left, and On my way (5, 10, or 15 minutes), or Add to calendar when upcoming.
 7. On the way: where, how to find the host, the host's first name, code entry, Can't find host, and Cancel seat.
 8. In sesh: time left, a reminder to put the phone away, and Leave. Nothing else.
-9. You: your seshes and seat, the name others see (any single word, your Google first name until changed), Appearance (Automatic, Light, Dark), pilot feedback (shown only when it has somewhere to go), How Sesh works, Sign out, End all my activity, and one line on what is never kept.
+9. You: your seshes and seat, the name others see (any single word, your Google first name until changed), Appearance (Automatic, Light, Dark), Seshes you hosted (off by default; kept only on this device), pilot feedback (shown only when it has somewhere to go), How Sesh works, Sign out, End all my activity, and one line on what is never kept.
 
 Design follows iOS 27: content on calm solid surfaces in inset grouped lists, and Liquid Glass only on the floating layer (tab bar, bar buttons, banners, alerts), with solid fallbacks when transparency is reduced or unsupported. Light and dark are composed separately. The badge never relies on colour alone; codes are always shown in large text. Every status pairs colour with a shape and words, every text pair meets 4.5:1 contrast, and every control is at least 44 by 44 points.
 

@@ -66,6 +66,11 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
         d = checked(Theme::Dark),
     );
 
+    // Shown by the script, since history lives only in this device's storage.
+    html.push_str(
+        r#"<section class="section" id="history" hidden data-history-section><h2 class="section-title">Seshes you hosted</h2><form data-history-form><div class="segmented" role="radiogroup" aria-label="Keep a list of seshes you hosted"><input class="segment-input" type="radio" id="history-off" name="history" value="off" checked><label class="segment" for="history-off">Off</label><input class="segment-input" type="radio" id="history-on" name="history" value="on"><label class="segment" for="history-on">On</label></div></form><ul class="list history-list" data-history-list hidden></ul><p class="secondary history-empty" data-history-empty hidden>Seshes you host from now on show up here, with how many people joined.</p><p class="footnote">Saved only on this device, never on Sesh's server, and only you see it. Turning it off, signing out, or ending all your activity deletes it.</p></section>"#,
+    );
+
     if let Some(feedback) = view.feedback {
         render_feedback(&mut html, feedback);
     }
@@ -78,7 +83,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     );
     let _ = write!(
         html,
-        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, and first names delete themselves when a sesh ends. Nothing about you is kept.</p></section>"#
+        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, and first names delete themselves when a sesh ends. Sesh's server keeps nothing about you.</p></section>"#
     );
 
     render_page(&Page::new(

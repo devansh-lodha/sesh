@@ -1611,3 +1611,54 @@ async fn post_form_says_the_seat_count_does_not_include_the_host() {
         "a first-time poster can tell from the form alone that the host is not one of the seats"
     );
 }
+
+/// The hidden history marker on a page, if it has one.
+fn history_marker(html: &str) -> Option<&str> {
+    let start = html.find("<div hidden data-history=")?;
+    let rest = html.get(start..)?;
+    let end = rest.find("</div>")?;
+    rest.get(..end)
+}
+
+#[tokio::test]
+async fn hosted_history_is_off_by_default_and_records_only_the_count_of_people_who_joined() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let joiner = app.cookie("joiner@iitgn.ac.in", "Meera");
+    let sesh_id = app.post_live_sesh(&host, "Compiler+study", 2).await;
+    app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=10")
+        .await;
+    app.post(&format!("/sesh/{sesh_id}/seats/1/arrived"), Some(&host), "")
+        .await;
+
+    // Act
+    let you = support::body_text(app.get("/you", Some(&host)).await).await;
+    let host_page =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}/host"), Some(&host)).await).await;
+    let in_sesh = support::body_text(
+        app.get(&format!("/sesh/{sesh_id}/in-sesh"), Some(&joiner))
+            .await,
+    )
+    .await;
+
+    // Assert
+    assert!(
+        you.contains(r#"id="history" hidden data-history-section"#)
+            && you.contains(r#"id="history-off" name="history" value="off" checked"#),
+        "the list starts off, and stays hidden where the device cannot store it"
+    );
+    let marker = history_marker(&host_page).expect("a live host page marks the sesh");
+    assert!(
+        marker.contains("Compiler study") && marker.contains(r#"data-joined="1""#),
+        "the host's page offers the sesh and how many people arrived"
+    );
+    assert!(
+        !marker.contains("Kabir") && !marker.contains("Meera") && !marker.contains("AB 7"),
+        "the list never records names or places"
+    );
+    assert!(
+        history_marker(&in_sesh).is_none(),
+        "only hosts keep a list; guests' pages offer nothing to store"
+    );
+}

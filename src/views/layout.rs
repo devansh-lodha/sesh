@@ -280,6 +280,23 @@ pub fn confirmed_action(action: &str, label: &str, question: &str, button_class:
     )
 }
 
+/// A hidden marker that lets the script add a live sesh to its host's history.
+///
+/// The server keeps nothing: the script copies the marker into the host's own device
+/// storage, and only when they have turned history on. It holds the description, the
+/// times, and how many people have arrived, never anyone's name.
+#[must_use]
+pub fn hosted_history_marker(sesh: &Sesh) -> String {
+    let joined = sesh.seats.iter().filter(|seat| seat.is_arrived()).count();
+    format!(
+        r#"<div hidden data-history="{id}" data-what="{what}" data-start="{start}" data-end="{end}" data-joined="{joined}"></div>"#,
+        id = sesh.id,
+        what = escape_html(sesh.description.as_str()),
+        start = sesh.start_at.as_secs(),
+        end = sesh.end_at.as_secs(),
+    )
+}
+
 /// Renders a complete HTML5 document.
 #[must_use]
 pub fn render_page(page: &Page<'_>) -> String {

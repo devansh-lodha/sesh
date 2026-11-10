@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use crate::domain::{ArrivalCode, HostPrompt, SeatId, SeatStatus, Sesh, Timestamp};
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page,
-    share_button, time_tag,
+    Chrome, Live, Page, PageContext, confirmed_action, escape_html, hosted_history_marker, icon,
+    render_page, share_button, time_tag,
 };
 
 /// Ways to move the end time later, as `(minutes, label)`.
@@ -47,6 +47,9 @@ pub fn render_host_screen(view: &HostView<'_>) -> String {
     }
     render_people(&mut html, sesh);
     render_manage(&mut html, sesh, now);
+    if sesh.is_live() {
+        html.push_str(&hosted_history_marker(sesh));
+    }
 
     let share_text = if sesh.is_live() {
         format!(
