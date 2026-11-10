@@ -11,7 +11,7 @@ use crate::domain::sesh::{
 };
 use crate::domain::types::{
     DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
-    NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    MaybePolicy, NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 
@@ -27,6 +27,10 @@ const PAST_START_GRACE_SECS: u64 = 300;
 /// Most seshes one person can have on the board at once, live and upcoming together: enough
 /// for a sesh every day of the week, too few for one account to fill the board.
 const MAX_SESHES_PER_HOST: usize = 10;
+
+/// Most seshes one person can say maybe to at once: room to weigh a few options, too few
+/// to inflate every host's count.
+pub const MAX_MAYBES_PER_PERSON: usize = 3;
 
 /// The live board saved across a restart, so a deploy drops no one's sesh or seat. The
 /// signing secret comes from configuration and daily totals have their own file, so
@@ -95,9 +99,17 @@ pub struct PostSeshInput {
     pub end_at: Timestamp,
     /// Seats offered: 1 to 20, or open to anyone.
     pub capacity: SeatCapacity,
+    /// Whether people can say maybe; off unless the host turns it on.
+    pub maybe: MaybePolicy,
 }
 
 impl PostSeshInput {
+    /// Sets whether people can say maybe to the new sesh.
+    #[must_use]
+    pub fn with_maybe(self, maybe: MaybePolicy) -> Self {
+        Self { maybe, ..self }
+    }
+
     /// Constructs a new `PostSeshInput`.
     #[must_use]
     #[expect(
@@ -123,6 +135,7 @@ impl PostSeshInput {
             start_at,
             end_at,
             capacity,
+            maybe: MaybePolicy::Off,
         }
     }
 }
@@ -531,6 +544,8 @@ impl BoardState {
             removed: BTreeSet::new(),
             wrong_codes: BTreeMap::new(),
             pending_prompt: None,
+            maybe: input.maybe,
+            maybes: BTreeMap::new(),
         };
         drop(self.seshes.insert(id, sesh));
 
@@ -687,12 +702,95 @@ impl BoardState {
         };
         let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         target.seats.push(seat);
+        // The seat replaces the maybe; counting both would tell the host one person twice.
+        let _ = target.maybes.remove(&user_id);
         self.increment_seat_total(now);
 
         Ok((
             seat_id,
             released.merge(BoardMutation::sesh(sesh_id).with_totals()),
         ))
+    }
+
+    /// Says maybe to a sesh whose host allows it. A maybe holds no seat; it only adds one to
+    /// the count the host sees, and runs out on its own (see [`Sesh::maybe_ends_at`]).
+    ///
+    /// Maybes are refused wherever a seat could not be taken (the person's own sesh, a full
+    /// one, or one they were removed from), so the count only holds people who could come.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError`] if the sesh is missing, does not take maybes, is the person's own,
+    /// is full, they were removed from it, they already hold a seat in it, or they already
+    /// have [`MAX_MAYBES_PER_PERSON`] maybes elsewhere.
+    pub fn say_maybe(
+        &mut self,
+        sesh_id: SeshId,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<BoardMutation, AppError> {
+        let _ = self.tick(now);
+
+        let sesh = self.seshes.get(&sesh_id).ok_or_else(sesh_not_found)?;
+        if sesh.maybe_of(user_id, now).is_some() {
+            return Ok(BoardMutation::default());
+        }
+        if sesh.host_id == user_id {
+            return Err(AppError::Conflict(String::from("this is your own sesh")));
+        }
+        if sesh.maybe == MaybePolicy::Off {
+            return Err(AppError::Conflict(String::from(
+                "this sesh doesn't take maybes",
+            )));
+        }
+        if sesh.removed.contains(&user_id) {
+            return Err(AppError::Conflict(String::from(
+                "the host removed you from this sesh",
+            )));
+        }
+        if sesh.seats.iter().any(|s| s.user_id == user_id) {
+            return Err(AppError::Conflict(String::from(
+                "you already hold a seat in this sesh",
+            )));
+        }
+        if sesh.is_full() {
+            return Err(AppError::Conflict(String::from("this sesh is full")));
+        }
+        let elsewhere = self
+            .seshes
+            .values()
+            .filter(|s| s.maybe_of(user_id, now).is_some());
+        if elsewhere.count() >= MAX_MAYBES_PER_PERSON {
+            return Err(AppError::Conflict(format!(
+                "you can say maybe to up to {MAX_MAYBES_PER_PERSON} seshes at once"
+            )));
+        }
+
+        let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
+        let _ = target.maybes.insert(user_id, now);
+        Ok(BoardMutation::sesh(sesh_id))
+    }
+
+    /// Withdraws `user_id`'s maybe on a sesh ("Not anymore"). Withdrawing a maybe that has
+    /// already run out, or was never said, changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::NotFound`] if the sesh has ended.
+    pub fn withdraw_maybe(
+        &mut self,
+        sesh_id: SeshId,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<BoardMutation, AppError> {
+        let _ = self.tick(now);
+
+        let sesh = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
+        if sesh.maybes.remove(&user_id).is_some() {
+            Ok(BoardMutation::sesh(sesh_id))
+        } else {
+            Ok(BoardMutation::default())
+        }
     }
 
     /// Confirms arrival when a joiner enters their rotating 3-digit code.
@@ -1226,6 +1324,11 @@ impl BoardState {
             }
         }
         mutation = mutation.merge(self.release_seat_of(user_id));
+        for sesh in self.seshes.values_mut() {
+            if sesh.maybes.remove(&user_id).is_some() {
+                mutation = mutation.merge(BoardMutation::sesh(sesh.id));
+            }
+        }
         drop(self.notices.remove(&user_id));
         mutation
     }
@@ -1237,6 +1340,9 @@ impl BoardState {
         let mut pending: Vec<PendingNotice> = Vec::new();
 
         for (&sesh_id, sesh) in &mut self.seshes {
+            if expire_maybes(sesh, now) {
+                mutation = mutation.merge(BoardMutation::sesh(sesh_id));
+            }
             match sesh.status {
                 SeshStatus::Scheduled {
                     created_at,
@@ -1303,11 +1409,18 @@ impl BoardState {
 
         let title = removed.description.to_string();
         let mut guests: BTreeSet<UserId> = BTreeSet::new();
-        for seat in removed.seats {
+        for seat in &removed.seats {
             guests.insert(seat.user_id);
         }
         for user_id in guests {
             self.push_notice(user_id, now, title.clone(), notice.guests.to_owned(), None);
+        }
+        if let Some(body) = notice.maybes {
+            for (&user_id, &said_at) in &removed.maybes {
+                if now < removed.maybe_ends_at(said_at) {
+                    self.push_notice(user_id, now, title.clone(), body.to_owned(), None);
+                }
+            }
         }
         if let Some(body) = notice.host {
             self.push_notice(removed.host_id, now, title, body.to_owned(), None);
@@ -1370,31 +1483,38 @@ struct EndNotice {
     guests: &'static str,
     /// For the host, or `None` when the host ended it and needs no telling.
     host: Option<&'static str>,
+    /// For everyone who said maybe, or `None` when the end was on schedule and expected.
+    maybes: Option<&'static str>,
 }
 
 const ENDED_ON_TIME: EndNotice = EndNotice {
     guests: "This sesh has ended.",
     host: Some("This sesh has ended."),
+    maybes: None,
 };
 
 const HOST_MISSED_CHECK_IN: EndNotice = EndNotice {
     guests: "Cancelled because the host did not check in.",
     host: Some("Cancelled because you didn't check in within 15 minutes of the start."),
+    maybes: Some("Cancelled because the host did not check in."),
 };
 
 const HOST_MISSED_PROMPT: EndNotice = EndNotice {
     guests: "Ended because the host did not confirm they were there.",
     host: Some("Ended because you didn't confirm you were still there."),
+    maybes: Some("Ended early because the host did not confirm they were there."),
 };
 
 const HOST_ENDED: EndNotice = EndNotice {
     guests: "The host ended this sesh early.",
     host: None,
+    maybes: Some("The host ended this sesh early."),
 };
 
 const HOST_CANCELLED: EndNotice = EndNotice {
     guests: "The host cancelled this sesh.",
     host: None,
+    maybes: Some("The host cancelled this sesh."),
 };
 
 /// A notice computed during a tick, delivered once the sesh map is no longer borrowed.
@@ -1452,6 +1572,20 @@ fn tick_live_sesh(
         });
     }
     mutation
+}
+
+/// Deletes the maybes on `sesh` that have run out, returning `true` if any were.
+fn expire_maybes(sesh: &mut Sesh, now: Timestamp) -> bool {
+    let mut expired: Vec<UserId> = Vec::new();
+    for (&user_id, &said_at) in &sesh.maybes {
+        if now >= sesh.maybe_ends_at(said_at) {
+            expired.push(user_id);
+        }
+    }
+    for user_id in &expired {
+        let _ = sesh.maybes.remove(user_id);
+    }
+    !expired.is_empty()
 }
 
 fn sesh_not_found() -> AppError {

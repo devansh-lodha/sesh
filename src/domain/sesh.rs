@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::code::ArrivalCode;
 use crate::domain::types::{
-    Description, EtaMinutes, FinderNote, FirstName, Place, SeatCapacity, SeatId, SeshId, Timestamp,
-    UserId,
+    Description, EtaMinutes, FinderNote, FirstName, MaybePolicy, Place, SeatCapacity, SeatId,
+    SeshId, Timestamp, UserId,
 };
 
 /// Grace period after scheduled start time for the host to check in (15 minutes).
@@ -34,6 +34,13 @@ pub const CODE_GRACE_SECS: u64 = 10;
 /// Five tries against 900 possible codes keeps a guesser's odds under 1%, and leaving and
 /// rejoining never brings fresh tries.
 pub const MAX_WRONG_CODES: u8 = 5;
+
+/// How long a maybe counts (30 minutes).
+///
+/// It runs from when the maybe is said or, for an upcoming sesh, from the start. Long
+/// enough to decide and walk over; short enough that the host's count stays about people
+/// still deciding.
+pub const MAYBE_TTL_SECS: u64 = 1_800;
 
 /// Current lifecycle status of a sesh on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +174,14 @@ pub struct Sesh {
     pub wrong_codes: BTreeMap<UserId, u8>,
     /// Optional active host presence prompt ("Still here?" or "Can't find host").
     pub pending_prompt: Option<HostPrompt>,
+    /// Whether people can say maybe to this sesh.
+    #[serde(default)]
+    pub maybe: MaybePolicy,
+    /// When each person said maybe. A maybe holds no seat and carries no name; the host only
+    /// ever sees how many there are. Deleted when it runs out, turns into a seat, is
+    /// withdrawn, or the sesh ends.
+    #[serde(default)]
+    pub maybes: BTreeMap<UserId, Timestamp>,
 }
 
 impl Sesh {
@@ -202,6 +217,32 @@ impl Sesh {
     pub fn code_tries_left(&self, user_id: UserId) -> u8 {
         let used = self.wrong_codes.get(&user_id).copied().unwrap_or(0);
         MAX_WRONG_CODES.saturating_sub(used)
+    }
+
+    /// Returns when a maybe said at `said_at` runs out: [`MAYBE_TTL_SECS`] after it was said,
+    /// or after the start if that is later. Following the current start means a rescheduled
+    /// or early check-in moves the maybe with it.
+    #[must_use]
+    pub fn maybe_ends_at(&self, said_at: Timestamp) -> Timestamp {
+        said_at.max(self.start_at).plus_secs(MAYBE_TTL_SECS)
+    }
+
+    /// Returns how many maybes are still current at `now`.
+    #[must_use]
+    pub fn maybe_count(&self, now: Timestamp) -> usize {
+        let current = self
+            .maybes
+            .values()
+            .filter(|&&said_at| now < self.maybe_ends_at(said_at));
+        current.count()
+    }
+
+    /// Returns when `user_id`'s maybe on this sesh runs out, or `None` if they have none.
+    #[must_use]
+    pub fn maybe_of(&self, user_id: UserId, now: Timestamp) -> Option<Timestamp> {
+        let said_at = *self.maybes.get(&user_id)?;
+        let ends_at = self.maybe_ends_at(said_at);
+        (now < ends_at).then_some(ends_at)
     }
 
     /// Returns `true` if any part of the sesh falls in late-night hours in IST (22:00 to 06:00).

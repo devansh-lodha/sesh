@@ -136,7 +136,12 @@ mod support {
             let body = format!(
                 "description={description}&place=AB+7%2F103&finder_note=back+row+blue+shirt&start_mode=now&until=120&seats={seats}"
             );
-            let response = self.post("/post", Some(cookie), &body).await;
+            self.post_sesh(cookie, &body).await
+        }
+
+        /// Posts the form `body` and returns the new sesh's id.
+        pub(crate) async fn post_sesh(&self, cookie: &str, body: &str) -> SeshId {
+            let response = self.post("/post", Some(cookie), body).await;
             assert_eq!(
                 response.status(),
                 StatusCode::SEE_OTHER,
@@ -1606,5 +1611,135 @@ async fn post_form_says_the_seat_count_does_not_include_the_host() {
     assert!(
         html.contains("Seats for others") && html.contains("Not counting you"),
         "a first-time poster can tell from the form alone that the host is not one of the seats"
+    );
+}
+
+#[tokio::test]
+async fn empty_board_explains_how_to_try_joining() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Asha");
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        board.contains("Nothing on right now"),
+        "the board is empty, so the empty state shows"
+    );
+    assert!(
+        board.contains("ask a friend to post one"),
+        "an empty board says how to see joining, since there is nothing to join yet"
+    );
+}
+
+#[tokio::test]
+async fn maybe_is_offered_only_when_the_host_allows_it() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let plain_host = app.cookie("plain@iitgn.ac.in", "Kabir");
+    let maybe_host = app.cookie("maybe@iitgn.ac.in", "Tara");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
+    let form = support::body_text(app.get("/post", Some(&plain_host)).await).await;
+    let plain = app.post_live_sesh(&plain_host, "Plain+sesh", 3).await;
+    let allowing = app
+        .post_sesh(&maybe_host, "description=Maybe+sesh&place=Amphitheatre&start_mode=now&until=120&seats=3&allow_maybe=1")
+        .await;
+
+    // Act
+    let plain_page =
+        support::body_text(app.get(&format!("/sesh/{plain}"), Some(&viewer)).await).await;
+    let refused = app
+        .post(&format!("/sesh/{plain}/maybe"), Some(&viewer), "")
+        .await;
+    let allowing_page =
+        support::body_text(app.get(&format!("/sesh/{allowing}"), Some(&viewer)).await).await;
+    let said = app
+        .post(&format!("/sesh/{allowing}/maybe"), Some(&viewer), "")
+        .await;
+    let after =
+        support::body_text(app.get(&format!("/sesh/{allowing}"), Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        form.contains(r#"name="allow_maybe" value="1">"#),
+        "the post form offers Allow maybe, unticked"
+    );
+    assert!(
+        !plain_page.contains(&format!(r#"action="/sesh/{plain}/maybe""#)),
+        "a sesh posted without maybes offers no Maybe button"
+    );
+    assert_eq!(
+        support::location(&refused),
+        format!("/sesh/{plain}"),
+        "a forced maybe on that sesh is refused and returns to its page"
+    );
+    assert!(
+        app.state
+            .with_board(|board| board.get_sesh(plain).map(|s| s.maybes.len()))
+            .expect("lock ok")
+            == Some(0),
+        "the refused maybe is not recorded"
+    );
+    assert!(
+        allowing_page.contains(&format!(r#"action="/sesh/{allowing}/maybe""#)),
+        "a sesh whose host allowed maybes offers the Maybe button"
+    );
+    assert_eq!(
+        support::location(&said),
+        format!("/sesh/{allowing}"),
+        "saying maybe returns to the sesh page"
+    );
+    assert!(
+        after.contains("You said maybe") && after.contains("Not anymore"),
+        "the page shows the maybe and how to withdraw it"
+    );
+}
+
+#[tokio::test]
+async fn host_sees_how_many_said_maybe_but_not_who() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let first = app.cookie("meera@iitgn.ac.in", "Meera");
+    let second = app.cookie("zoya@iitgn.ac.in", "Zoya");
+    let bystander = app.cookie("bystander@iitgn.ac.in", "Ishaan");
+    let sesh_id = app
+        .post_sesh(
+            &host,
+            "description=Chess&place=Library&start_mode=now&until=120&seats=2&allow_maybe=1",
+        )
+        .await;
+    for cookie in [&first, &second] {
+        drop(
+            app.post(&format!("/sesh/{sesh_id}/maybe"), Some(cookie), "")
+                .await,
+        );
+    }
+
+    // Act
+    let host_view =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}/host"), Some(&host)).await).await;
+    let public =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&bystander)).await).await;
+    let board = support::body_text(app.get("/", Some(&bystander)).await).await;
+
+    // Assert
+    assert!(
+        host_view.contains("2 said maybe"),
+        "the host sees how many said maybe"
+    );
+    assert!(
+        !host_view.contains("Meera") && !host_view.contains("Zoya"),
+        "the host never sees who said maybe"
+    );
+    assert!(
+        public.contains("2 of 2 left"),
+        "maybes hold no seats, so both seats are still free"
+    );
+    assert!(
+        !public.contains("said maybe") && !board.contains("said maybe"),
+        "nobody but the host sees the count"
     );
 }

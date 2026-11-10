@@ -9,6 +9,6 @@ pub use board::{BoardMutation, BoardSnapshot, BoardState, PostSeshInput};
 pub use code::ArrivalCode;
 pub use sesh::{HostPrompt, Seat, SeatStatus, Sesh, SeshStatus};
 pub use types::{
-    DailyTotals, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName, Notice, Place,
-    SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    DailyTotals, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName, MaybePolicy,
+    Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
