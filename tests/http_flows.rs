@@ -3,7 +3,7 @@
 use axum::http::{StatusCode, header};
 
 use cs437_saab_hack::config::RunMode;
-use cs437_saab_hack::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
+use cs437_saab_hack::domain::{MapPin, SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
 use cs437_saab_hack::http::AuthSession;
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
@@ -136,7 +136,12 @@ mod support {
             let body = format!(
                 "description={description}&place=AB+7%2F103&finder_note=back+row+blue+shirt&start_mode=now&until=120&seats={seats}"
             );
-            let response = self.post("/post", Some(cookie), &body).await;
+            self.post_sesh(cookie, &body).await
+        }
+
+        /// Posts the form `body` and returns the new sesh's id.
+        pub(crate) async fn post_sesh(&self, cookie: &str, body: &str) -> SeshId {
+            let response = self.post("/post", Some(cookie), body).await;
             assert_eq!(
                 response.status(),
                 StatusCode::SEE_OTHER,
@@ -1594,4 +1599,172 @@ async fn signing_out_clears_the_name_and_photo_remembered_on_this_device() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn campus_map_is_served_by_sesh_and_credits_openstreetmap() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Asha");
+
+    // Act
+    let response = app.get("/?view=map", Some(&viewer)).await;
+    let policy = response
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let html = support::body_text(response).await;
+
+    // Assert
+    assert!(
+        html.contains(r#"<svg class="campus-map"#),
+        "the map is drawn in the page by Sesh itself"
+    );
+    assert!(
+        html.contains("OpenStreetMap contributors"),
+        "the map credits the OpenStreetMap data it is drawn from"
+    );
+    assert!(
+        !html.contains(r#"src="http"#) && !html.contains("<image") && !html.contains("<iframe"),
+        "nothing on the map page is loaded from another site"
+    );
+    assert!(
+        policy.contains("default-src 'self'") && policy.contains("script-src 'self'"),
+        "the security policy still allows only Sesh's own scripts"
+    );
+}
+
+#[tokio::test]
+async fn a_pin_is_optional_when_posting_and_kept_on_the_sesh() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let pinned_host = app.cookie("pinned@iitgn.ac.in", "Asha");
+    let plain_host = app.cookie("plain@iitgn.ac.in", "Kabir");
+    let off_map_host = app.cookie("offmap@iitgn.ac.in", "Meera");
+    let base = "place=Library&start_mode=now&until=120&seats=3";
+
+    // Act
+    let form = support::body_text(app.get("/post", Some(&pinned_host)).await).await;
+    let pinned = app
+        .post_sesh(
+            &pinned_host,
+            &format!("description=Pinned&{base}&pin_x=470&pin_y=350"),
+        )
+        .await;
+    let plain = app
+        .post_sesh(
+            &plain_host,
+            &format!("description=Plain&{base}&pin_x=&pin_y="),
+        )
+        .await;
+    let off_map = app
+        .post(
+            "/post",
+            Some(&off_map_host),
+            &format!("description=Off+map&{base}&pin_x=1200&pin_y=5"),
+        )
+        .await;
+    let off_map_status = off_map.status();
+    let refused = support::body_text(off_map).await;
+    let pins = app
+        .state
+        .with_board(|board| [pinned, plain].map(|id| board.get_sesh(id)?.pin))
+        .expect("lock ok");
+
+    // Assert
+    assert!(
+        form.contains("data-pin-picker") && form.contains(r#"name="pin_x""#),
+        "the post form offers a pin picker on the campus map"
+    );
+    assert_eq!(
+        pins,
+        [
+            Some(MapPin::try_new(470, 350).expect("a point on the map")),
+            None
+        ],
+        "the pin is kept when given, and a sesh without one has none"
+    );
+    assert!(
+        off_map_status.is_client_error()
+            && refused.contains("not on the map")
+            && refused.contains("Off map"),
+        "a pin off the map is refused with the reason, keeping what was typed"
+    );
+}
+
+#[tokio::test]
+async fn board_map_shows_a_pin_for_each_pinned_sesh() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let pinned_host = app.cookie("pinned@iitgn.ac.in", "Asha");
+    let plain_host = app.cookie("plain@iitgn.ac.in", "Kabir");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
+    let base = "place=Library&start_mode=now&until=120&seats=3";
+    let pinned = app
+        .post_sesh(
+            &pinned_host,
+            &format!("description=Pinned&{base}&pin_x=470&pin_y=350"),
+        )
+        .await;
+    let plain = app
+        .post_sesh(&plain_host, &format!("description=Plain&{base}"))
+        .await;
+
+    // Act
+    let list = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let map = support::body_text(app.get("/?view=map", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        list.contains(r#"href="/?view=map""#) && !list.contains(r#"<svg class="campus-map"#),
+        "the board opens on the list, with a switch to the map"
+    );
+    assert!(
+        map.contains(&format!(r#"class="map-pin" href="/sesh/{pinned}""#)),
+        "the map has a pin linking to the pinned sesh"
+    );
+    assert!(
+        !map.contains(&format!(r#"class="map-pin" href="/sesh/{plain}""#))
+            && map.contains("Not on the map")
+            && map.contains("Plain"),
+        "a sesh without a pin is listed below the map instead"
+    );
+}
+
+#[tokio::test]
+async fn sesh_page_shows_its_pin_on_the_map() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let pinned_host = app.cookie("pinned@iitgn.ac.in", "Asha");
+    let plain_host = app.cookie("plain@iitgn.ac.in", "Kabir");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
+    let base = "place=Library&start_mode=now&until=120&seats=3";
+    let pinned = app
+        .post_sesh(
+            &pinned_host,
+            &format!("description=Pinned&{base}&pin_x=470&pin_y=350"),
+        )
+        .await;
+    let plain = app
+        .post_sesh(&plain_host, &format!("description=Plain&{base}"))
+        .await;
+
+    // Act
+    let pinned_page =
+        support::body_text(app.get(&format!("/sesh/{pinned}"), Some(&viewer)).await).await;
+    let plain_page =
+        support::body_text(app.get(&format!("/sesh/{plain}"), Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        pinned_page.contains(r#"<svg class="campus-map"#)
+            && pinned_page.contains(r#"class="map-pin-dot""#),
+        "a pinned sesh's page shows its pin on the map"
+    );
+    assert!(
+        !plain_page.contains(r#"<svg class="campus-map"#),
+        "a sesh without a pin shows no map"
+    );
 }

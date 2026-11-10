@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::code::ArrivalCode;
 use crate::domain::types::{
-    Description, EtaMinutes, FinderNote, FirstName, Place, SeatCapacity, SeatId, SeshId, Timestamp,
-    UserId,
+    Description, EtaMinutes, FinderNote, FirstName, MapPin, Place, SeatCapacity, SeatId, SeshId,
+    Timestamp, UserId,
 };
 
 /// Grace period after scheduled start time for the host to check in (15 minutes).
@@ -167,6 +167,9 @@ pub struct Sesh {
     pub wrong_codes: BTreeMap<UserId, u8>,
     /// Optional active host presence prompt ("Still here?" or "Can't find host").
     pub pending_prompt: Option<HostPrompt>,
+    /// Where the host pinned the spot on the campus map, if they did. As public as `place`.
+    #[serde(default)]
+    pub pin: Option<MapPin>,
 }
 
 impl Sesh {

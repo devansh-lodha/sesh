@@ -67,6 +67,11 @@ One checkable promise per row. A statement is done when every test named beside 
 | S41 | Live updates are sent only to signed-in people. | http_flows::live_updates_are_refused_to_people_who_are_signed_out |
 | S42 | A form posted from another website is refused. | http_flows::forms_posted_from_other_websites_are_refused |
 | S43 | Signing out clears the display name and photo remembered on the device. | http_flows::signing_out_clears_the_name_and_photo_remembered_on_this_device |
+| S54 | The campus map is served by Sesh itself, loads nothing from another site, and credits OpenStreetMap. | http_flows::campus_map_is_served_by_sesh_and_credits_openstreetmap |
+| S55 | A sesh can be posted with or without a pin on the campus map; the typed place is still required, and a pin off the map is refused. | http_flows::a_pin_is_optional_when_posting_and_kept_on_the_sesh, types::map_pin_outside_the_map_is_rejected |
+| S56 | The board has a List and a Map view, List by default, and the map shows a pin linking to each live and upcoming sesh that has one. | http_flows::board_map_shows_a_pin_for_each_pinned_sesh |
+| S57 | A pinned sesh's page shows its pin on the map. | http_flows::sesh_page_shows_its_pin_on_the_map |
+| S58 | Only the host can move or clear a sesh's pin, at check-in or from the host screen. | domain_lifecycle::only_the_host_can_move_or_clear_the_pin |
 
 ## Measured by hand, not yet a statement
 

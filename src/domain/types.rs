@@ -453,6 +453,64 @@ impl fmt::Display for EtaMinutes {
     }
 }
 
+/// The campus map's coordinates run from 0 to this value across its width and down its height.
+pub const MAP_SCALE: u16 = 1000;
+
+/// A point on the campus map, in thousandths of its width and height from the top left.
+///
+/// Thousandths rather than drawing units keep pins in place if the map is redrawn at
+/// another size, and are fine enough to tell neighbouring buildings apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapPin {
+    x: u16,
+    y: u16,
+}
+
+impl MapPin {
+    /// Creates a pin, refusing a point past either edge of the map.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Validation`] if `x` or `y` is above [`MAP_SCALE`].
+    pub fn try_new(x: u16, y: u16) -> Result<Self, AppError> {
+        if x > MAP_SCALE || y > MAP_SCALE {
+            return Err(AppError::Validation(String::from(
+                "that pin is not on the map",
+            )));
+        }
+        Ok(Self { x, y })
+    }
+
+    /// Thousandths of the map's width from its left edge.
+    #[must_use]
+    pub const fn x(self) -> u16 {
+        self.x
+    }
+
+    /// Thousandths of the map's height from its top edge.
+    #[must_use]
+    pub const fn y(self) -> u16 {
+        self.y
+    }
+
+    /// Reads the two form fields a map picker fills in. Both empty means no pin.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Validation`] if only one is given, either is not a number, or
+    /// the point is off the map.
+    pub fn parse_optional(x: &str, y: &str) -> Result<Option<Self>, AppError> {
+        let (x, y) = (x.trim(), y.trim());
+        if x.is_empty() && y.is_empty() {
+            return Ok(None);
+        }
+        let invalid = || AppError::Validation(String::from("that pin is not on the map"));
+        let x: u16 = x.parse().map_err(|_parse_err| invalid())?;
+        let y: u16 = y.parse().map_err(|_parse_err| invalid())?;
+        Self::try_new(x, y).map(Some)
+    }
+}
+
 /// Unix timestamp in seconds with IST (`UTC+05:30`) calendar helpers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Timestamp(u64);
@@ -974,4 +1032,48 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> Option<u64> {
         .saturating_mul(146_097)
         .saturating_add(doe)
         .checked_sub(719_468)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_pin_outside_the_map_is_rejected() {
+        // Arrange
+        let edge = MAP_SCALE;
+        let past_edge = MAP_SCALE.saturating_add(1);
+
+        // Act
+        let corners = [
+            MapPin::try_new(0, 0),
+            MapPin::try_new(edge, edge),
+            MapPin::try_new(500, 250),
+        ];
+        let off_map = [
+            MapPin::try_new(past_edge, 10),
+            MapPin::try_new(10, past_edge),
+        ];
+        let unpinned = MapPin::parse_optional("", " ");
+        let half = MapPin::parse_optional("120", "");
+        let garbled = MapPin::parse_optional("left", "12");
+
+        // Assert
+        assert!(
+            corners.iter().all(Result::is_ok),
+            "every point from corner to corner is on the map"
+        );
+        assert!(
+            off_map.iter().all(Result::is_err),
+            "a point past either edge is off the map"
+        );
+        assert!(
+            matches!(unpinned, Ok(None)),
+            "two empty fields mean the sesh has no pin"
+        );
+        assert!(
+            half.is_err() && garbled.is_err(),
+            "a half-filled or garbled pin is refused, not dropped silently"
+        );
+    }
 }

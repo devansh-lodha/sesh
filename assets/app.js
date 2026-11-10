@@ -226,7 +226,7 @@
       scheduleRefresh(INTERACTION_QUIET_MS - sinceInteraction);
       return;
     }
-    if (refreshing || isEditing() || document.querySelector("#main details[open], dialog[open]")) {
+    if (refreshing || isEditing() || document.querySelector("#main details[open], dialog[open], [data-pin-picker][data-dirty]")) {
       refreshQueued = true;
       return;
     }
@@ -258,6 +258,9 @@
       if (value === null) document.body.removeAttribute(name);
       else document.body.setAttribute(name, value);
     });
+    var mapScroll = Array.prototype.map.call(document.querySelectorAll(".map-scroll"), function (box) {
+      return [box.scrollLeft, box.scrollTop];
+    });
     var incoming = Array.prototype.slice.call(doc.body.childNodes);
     if (document.body.replaceChildren) {
       document.body.replaceChildren.apply(document.body, incoming);
@@ -275,6 +278,11 @@
 
     readClock();
     enhance();
+    var boxes = document.querySelectorAll(".map-scroll");
+    for (var m = 0; m < boxes.length && m < mapScroll.length; m++) {
+      boxes[m].scrollLeft = mapScroll[m][0];
+      boxes[m].scrollTop = mapScroll[m][1];
+    }
     tick();
   }
 
@@ -408,7 +416,71 @@
   }
 
   // Wires up elements that need per-page setup; safe to run again after each swap.
+  // Opens each campus map on its pin, or on the middle of campus, the first time it shows.
+  function centerMaps() {
+    var boxes = document.querySelectorAll(".map-scroll:not([data-centered])");
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i];
+      box.setAttribute("data-centered", "");
+      var marker = box.querySelector("[data-pin-marker]:not([data-empty])");
+      var view = box.getBoundingClientRect();
+      var x = box.scrollWidth / 2;
+      var y = box.scrollHeight / 2;
+      if (marker) {
+        var spot = marker.getBoundingClientRect();
+        x = spot.left - view.left + box.scrollLeft + spot.width / 2;
+        y = spot.top - view.top + box.scrollTop + spot.height / 2;
+      }
+      box.scrollLeft = Math.max(0, x - box.clientWidth / 2);
+      box.scrollTop = Math.max(0, y - box.clientHeight / 2);
+    }
+  }
+
+  // Tapping the map moves the pin; the server gets thousandths of the map's width and height.
+  function placePin(picker, ev) {
+    var svg = picker.querySelector("svg");
+    var marker = picker.querySelector("[data-pin-marker]");
+    if (!svg || !marker || !svg.getScreenCTM) return;
+    var matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    var point = svg.createSVGPoint();
+    point.x = ev.clientX;
+    point.y = ev.clientY;
+    var spot = point.matrixTransform(matrix.inverse());
+    var width = parseFloat(picker.getAttribute("data-map-width"));
+    var height = parseFloat(picker.getAttribute("data-map-height"));
+    var scale = parseFloat(picker.getAttribute("data-map-scale"));
+    var x = Math.min(scale, Math.max(0, Math.round((spot.x / width) * scale)));
+    var y = Math.min(scale, Math.max(0, Math.round((spot.y / height) * scale)));
+    picker.querySelector("[data-pin-x]").value = String(x);
+    picker.querySelector("[data-pin-y]").value = String(y);
+    marker.setAttribute("transform", "translate(" + (x * width) / scale + " " + (y * height) / scale + ")");
+    marker.removeAttribute("data-empty");
+    picker.setAttribute("data-dirty", "");
+  }
+
+  function clearPin(picker) {
+    picker.querySelector("[data-pin-x]").value = "";
+    picker.querySelector("[data-pin-y]").value = "";
+    var marker = picker.querySelector("[data-pin-marker]");
+    if (marker) marker.setAttribute("data-empty", "");
+    picker.setAttribute("data-dirty", "");
+  }
+
+  document.addEventListener("click", function (ev) {
+    var target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    var picker = target.closest("[data-pin-picker]");
+    if (!picker) return;
+    if (target.closest("[data-pin-clear]")) {
+      clearPin(picker);
+    } else if (target.closest("svg")) {
+      placePin(picker, ev);
+    }
+  });
+
   function enhance() {
+    centerMaps();
     var inputs = document.querySelectorAll("[data-autosubmit]");
     for (var i = 0; i < inputs.length; i++) {
       (function (input) {

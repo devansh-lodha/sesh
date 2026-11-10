@@ -9,6 +9,7 @@ pub mod detail;
 pub mod host;
 pub mod in_sesh;
 pub mod layout;
+pub mod map;
 pub mod offline;
 pub mod on_way;
 pub mod post;

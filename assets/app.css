@@ -63,6 +63,13 @@
   --gutter-left: max(16px, env(safe-area-inset-left, 0px));
   --gutter-right: max(16px, env(safe-area-inset-right, 0px));
   --column: 40rem;
+  --map-land: #eef0e8;
+  --map-green: #d3e8c8;
+  --map-water: #a9cdf0;
+  --map-road: #ffffff;
+  --map-building: #d6d2ca;
+  --map-building-edge: #bdb9b0;
+  --map-label: #3c3c43;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -105,6 +112,13 @@
     --google-bg: #131314;
     --google-ink: #e3e3e3;
     --google-line: #8e918f;
+    --map-land: #1d1f1c;
+    --map-green: #233322;
+    --map-water: #1d3a57;
+    --map-road: #3a3b3f;
+    --map-building: #45434a;
+    --map-building-edge: #57555c;
+    --map-label: #d9d9de;
   }
 }
 
@@ -146,6 +160,13 @@
   --google-bg: #131314;
   --google-ink: #e3e3e3;
   --google-line: #8e918f;
+  --map-land: #1d1f1c;
+  --map-green: #233322;
+  --map-water: #1d3a57;
+  --map-road: #3a3b3f;
+  --map-building: #45434a;
+  --map-building-edge: #57555c;
+  --map-label: #d9d9de;
 }
 
 :root[data-theme="light"] {
@@ -1034,7 +1055,7 @@ time {
   color: var(--label-2);
 }
 
-.field input:not([type="radio"]):not([type="time"]):not([type="datetime-local"]) {
+.field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]) {
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -2249,4 +2270,185 @@ input::-webkit-date-and-time-value {
   .chrome-home .section > ul.list:has(> li:nth-child(2)) > li + li::before {
     display: none;
   }
+}
+
+/* Campus map. Colours follow the appearance; the drawing itself is plain shapes. */
+.field-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--label-2);
+}
+
+.view-switch {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+
+.view-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.5rem;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--label);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.view-switch-item[aria-current="page"] {
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
+}
+
+.view-switch-item:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+
+.campus-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--map-land);
+}
+
+.map-land {
+  fill: var(--map-land);
+}
+
+.map-green {
+  fill: var(--map-green);
+}
+
+.map-water {
+  fill: var(--map-water);
+}
+
+.map-path,
+.map-road {
+  fill: none;
+  stroke: var(--map-road);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-path {
+  stroke-width: 3;
+}
+
+.map-road {
+  stroke-width: 9;
+}
+
+.map-building {
+  fill: var(--map-building);
+  stroke: var(--map-building-edge);
+  stroke-width: 1;
+}
+
+.map-label text {
+  fill: var(--map-label);
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--map-land);
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+/* The whole campus is drawn wider than a phone, so names stay readable; the box scrolls. */
+/* A grid or flex parent must never grow to the 900 px drawing, only scroll it. */
+.map-section,
+.map-field,
+.map-close-up {
+  min-width: 0;
+}
+
+.map-scroll {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 70vh;
+  border-radius: var(--radius-block);
+  background: var(--map-land);
+  overscroll-behavior: contain;
+}
+
+.map-scroll .campus-map-board {
+  width: max(100%, 900px);
+}
+
+.map-scroll-picker {
+  max-height: 55vh;
+  cursor: crosshair;
+}
+
+.map-credit {
+  margin: 6px 4px 0;
+  font-size: 0.75rem;
+  color: var(--label-2);
+}
+
+.map-credit a {
+  color: inherit;
+}
+
+.map-close-up {
+  margin: 0 0 16px;
+}
+
+.map-close-up .campus-map {
+  border-radius: var(--radius-block);
+  aspect-ratio: 1;
+}
+
+/* Pins: a filled dot with a white rim, green when live and indigo when upcoming, plus a
+   larger invisible circle so the tap target stays at least 44 points. */
+.map-pin-dot {
+  stroke: #ffffff;
+  stroke-width: 4;
+}
+
+.map-pin-live .map-pin-dot {
+  fill: var(--tint);
+}
+
+/* Upcoming pins are hollow, so live and upcoming differ in shape, not only colour. */
+.map-pin-upcoming .map-pin-dot {
+  fill: #ffffff;
+  stroke: var(--upcoming);
+  stroke-width: 7;
+}
+
+.map-pin-ring {
+  fill: var(--tint-soft);
+  stroke: var(--tint);
+  stroke-width: 2;
+}
+
+.map-pin-hit {
+  fill: transparent;
+}
+
+.map-pin:focus-visible .map-pin-dot {
+  stroke: var(--label);
+  stroke-width: 6;
+}
+
+[data-pin-marker][data-empty] {
+  display: none;
+}
+
+.map-field [data-pin-clear] {
+  justify-self: start;
 }

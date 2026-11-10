@@ -8,9 +8,21 @@ use crate::views::assets;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, render_page, seats_pill, time_tag,
 };
+use crate::views::map::{self, MapMarker};
 
 /// Search appears once the board holds more seshes than fit on one screen.
 const SEARCH_THRESHOLD: usize = 5;
+
+/// How the board lays out its seshes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BoardLayout {
+    /// Live, then upcoming, as rows. The default.
+    #[default]
+    List,
+    /// Pins on the campus map, with seshes that have no pin listed below it.
+    Map,
+}
 
 /// Everything the board shows to one person.
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +44,8 @@ pub struct BoardView<'a> {
     pub held: Option<(&'a Sesh, &'a Seat)>,
     /// Whether the You tab has a feedback box to link to.
     pub feedback: bool,
+    /// List or map.
+    pub layout: BoardLayout,
 }
 
 /// Renders the board.
@@ -53,12 +67,19 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str(&activity);
     }
 
+    html.push_str(&render_layout_switch(view.layout));
+
     let searching = !view.query.trim().is_empty();
     let total = view.live.len().saturating_add(view.upcoming.len());
     if searching || total >= SEARCH_THRESHOLD {
+        // Searching keeps the map open when that is where the person searched from.
+        let keep_map = match view.layout {
+            BoardLayout::Map => r#"<input type="hidden" name="view" value="map">"#,
+            BoardLayout::List => "",
+        };
         let _ = write!(
             html,
-            r#"<form class="search" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
+            r#"<form class="search" method="get" action="/" role="search">{keep_map}<label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
             icon("search"),
             escape_html(view.query)
         );
@@ -80,22 +101,9 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         }
     }
 
-    if !view.live.is_empty() {
-        html.push_str(r#"<section class="section"><h2 class="section-title"><span class="live-dot" aria-hidden="true"></span>Live</h2><ul class="list">"#);
-        for &sesh in view.live {
-            render_live_row(&mut html, sesh, view.user_id);
-        }
-        html.push_str("</ul></section>");
-    }
-
-    if !view.upcoming.is_empty() {
-        html.push_str(
-            r#"<section class="section"><h2 class="section-title">Upcoming</h2><ul class="list">"#,
-        );
-        for &sesh in view.upcoming {
-            render_upcoming_row(&mut html, sesh, view.user_id, now);
-        }
-        html.push_str("</ul></section>");
+    match view.layout {
+        BoardLayout::List => render_list(&mut html, view, now),
+        BoardLayout::Map => render_map(&mut html, view, now),
     }
 
     render_page(&Page::new(
@@ -105,6 +113,73 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         view.ctx,
         &html,
     ))
+}
+
+/// The List and Map switch. Plain links, so it works without the script and the address
+/// says which view is open.
+fn render_layout_switch(layout: BoardLayout) -> String {
+    let current = |on: bool| if on { r#" aria-current="page""# } else { "" };
+    format!(
+        r#"<nav class="view-switch" aria-label="Show seshes as"><a class="view-switch-item" href="/"{list}>List</a><a class="view-switch-item" href="/?view=map"{map}>Map</a></nav>"#,
+        list = current(layout == BoardLayout::List),
+        map = current(layout == BoardLayout::Map),
+    )
+}
+
+/// Live seshes, then upcoming ones, as rows.
+fn render_list(html: &mut String, view: &BoardView<'_>, now: Timestamp) {
+    if !view.live.is_empty() {
+        html.push_str(r#"<section class="section"><h2 class="section-title"><span class="live-dot" aria-hidden="true"></span>Live</h2><ul class="list">"#);
+        for &sesh in view.live {
+            render_live_row(html, sesh, view.user_id);
+        }
+        html.push_str("</ul></section>");
+    }
+
+    if !view.upcoming.is_empty() {
+        html.push_str(
+            r#"<section class="section"><h2 class="section-title">Upcoming</h2><ul class="list">"#,
+        );
+        for &sesh in view.upcoming {
+            render_upcoming_row(html, sesh, view.user_id, now);
+        }
+        html.push_str("</ul></section>");
+    }
+}
+
+/// The campus map with a pin per pinned sesh, then the seshes without a pin as rows, so
+/// switching to the map never hides one.
+fn render_map(html: &mut String, view: &BoardView<'_>, now: Timestamp) {
+    let mut markers: Vec<MapMarker<'_>> = Vec::new();
+    for (seshes, live) in [(view.live, true), (view.upcoming, false)] {
+        for &sesh in seshes {
+            if let Some(pin) = sesh.pin {
+                markers.push(MapMarker {
+                    sesh_id: sesh.id,
+                    pin,
+                    label: sesh.description.as_str(),
+                    live,
+                });
+            }
+        }
+    }
+    html.push_str(&map::render_board_map(&markers));
+
+    let unpinned_live = view.live.iter().filter(|s| s.pin.is_none());
+    let unpinned_upcoming = view.upcoming.iter().filter(|s| s.pin.is_none());
+    let mut rows = String::new();
+    for &sesh in unpinned_live {
+        render_live_row(&mut rows, sesh, view.user_id);
+    }
+    for &sesh in unpinned_upcoming {
+        render_upcoming_row(&mut rows, sesh, view.user_id, now);
+    }
+    if !rows.is_empty() {
+        let _ = write!(
+            html,
+            r#"<section class="section"><h2 class="section-title">Not on the map</h2><ul class="list">{rows}</ul></section>"#
+        );
+    }
 }
 
 /// The way into You: the viewer's photo when Google gave one, with a dot while they host

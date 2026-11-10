@@ -2,7 +2,7 @@
 
 use cs437_saab_hack::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
 use cs437_saab_hack::domain::{
-    BoardMutation, BoardState, Description, HostPrompt, Place, Sesh, SeshId, Timestamp,
+    BoardMutation, BoardState, Description, HostPrompt, MapPin, Place, Sesh, SeshId, Timestamp,
 };
 
 const TEST_SECRET: [u8; 32] = [0x42_u8; 32];
@@ -1261,4 +1261,40 @@ fn changing_the_end_time_notifies_everyone_holding_a_seat() {
         board.notices_for(bystander.id).is_empty(),
         "people without a seat are not notified"
     );
+}
+
+#[test]
+fn only_the_host_can_move_or_clear_the_pin() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Devansh");
+    let other = support::person("Aarav");
+    let sesh_id = support::post(&mut board, &host, None, now.plus_mins(120), 3, now)
+        .expect("live post succeeds");
+    let library = MapPin::try_new(470, 350).expect("a point on the map");
+    let mess = MapPin::try_new(150, 590).expect("a point on the map");
+
+    // Act
+    let pinned = board.set_pin(sesh_id, host.id, Some(library), now);
+    let by_other = board.set_pin(sesh_id, other.id, Some(mess), now);
+    let after_other = board.get_sesh(sesh_id).and_then(|s| s.pin);
+    let moved = board.set_pin(sesh_id, host.id, Some(mess), now);
+    let after_move = board.get_sesh(sesh_id).and_then(|s| s.pin);
+    let cleared = board.set_pin(sesh_id, host.id, None, now);
+    let after_clear = board.get_sesh(sesh_id).and_then(|s| s.pin);
+
+    // Assert
+    assert!(
+        pinned.is_ok() && moved.is_ok() && cleared.is_ok(),
+        "the host can pin, move, and clear"
+    );
+    assert!(by_other.is_err(), "nobody else can move the pin");
+    assert_eq!(
+        after_other,
+        Some(library),
+        "a refused move leaves the pin where it was"
+    );
+    assert_eq!(after_move, Some(mess), "the host's move takes effect");
+    assert_eq!(after_clear, None, "the host can clear the pin");
 }

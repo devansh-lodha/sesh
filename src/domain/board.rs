@@ -10,7 +10,7 @@ use crate::domain::sesh::{
     STILL_HERE_INTERVAL_SECS, Seat, SeatStatus, Sesh, SeshStatus,
 };
 use crate::domain::types::{
-    DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
+    DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS, MapPin,
     NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
@@ -95,9 +95,17 @@ pub struct PostSeshInput {
     pub end_at: Timestamp,
     /// Seats offered: 1 to 20, or open to anyone.
     pub capacity: SeatCapacity,
+    /// Where the host pinned the spot on the campus map, if they did.
+    pub pin: Option<MapPin>,
 }
 
 impl PostSeshInput {
+    /// Sets where the new sesh sits on the campus map.
+    #[must_use]
+    pub fn with_pin(self, pin: Option<MapPin>) -> Self {
+        Self { pin, ..self }
+    }
+
     /// Constructs a new `PostSeshInput`.
     #[must_use]
     #[expect(
@@ -123,6 +131,7 @@ impl PostSeshInput {
             start_at,
             end_at,
             capacity,
+            pin: None,
         }
     }
 }
@@ -531,6 +540,7 @@ impl BoardState {
             removed: BTreeSet::new(),
             wrong_codes: BTreeMap::new(),
             pending_prompt: None,
+            pin: input.pin,
         };
         drop(self.seshes.insert(id, sesh));
 
@@ -693,6 +703,32 @@ impl BoardState {
             seat_id,
             released.merge(BoardMutation::sesh(sesh_id).with_totals()),
         ))
+    }
+
+    /// Host moves or clears the sesh's pin on the campus map. Seat holders are not told: the
+    /// typed place is what they walk to, and changing it already notifies them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError`] if the sesh does not exist or the caller is not the host.
+    pub fn set_pin(
+        &mut self,
+        sesh_id: SeshId,
+        host_id: UserId,
+        pin: Option<MapPin>,
+        now: Timestamp,
+    ) -> Result<BoardMutation, AppError> {
+        let _ = self.tick(now);
+
+        let sesh = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
+        if sesh.host_id != host_id {
+            return Err(AppError::Forbidden);
+        }
+        if sesh.pin == pin {
+            return Ok(BoardMutation::default());
+        }
+        sesh.pin = pin;
+        Ok(BoardMutation::sesh(sesh_id))
     }
 
     /// Confirms arrival when a joiner enters their rotating 3-digit code.

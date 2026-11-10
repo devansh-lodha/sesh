@@ -2,11 +2,12 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::Timestamp;
 use crate::domain::types::MAX_SEATS;
+use crate::domain::{MapPin, Timestamp};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, render_page, sentence_case,
 };
+use crate::views::map;
 
 /// Quick end-time choices, in minutes after the start; each is rounded to the nearest
 /// quarter hour so it reads like a time people would say.
@@ -46,6 +47,10 @@ pub struct PostFormValues {
     pub end_time: String,
     /// `1` to `20`, or `open`.
     pub seats: String,
+    /// The pin's `x` in thousandths of the map, or empty for no pin.
+    pub pin_x: String,
+    /// The pin's `y` in thousandths of the map, or empty for no pin.
+    pub pin_y: String,
 }
 
 impl PostFormValues {
@@ -67,6 +72,8 @@ impl PostFormValues {
                 .round_to_minutes(ROUND_TO_MINS)
                 .format_ist_time_input(),
             seats: String::from("3"),
+            pin_x: String::new(),
+            pin_y: String::new(),
         }
     }
 }
@@ -140,6 +147,7 @@ pub fn render_post_screen(
 <div class="field"><label class="field-label" for="place">Where?</label><input id="place" name="place" required maxlength="80" value="{place}" autocomplete="off" enterkeyhint="next"></div>
 <div class="field"><div class="field-head"><label class="field-label" for="finder_note">How to find you</label><span class="counter">Optional</span></div><input id="finder_note" name="finder_note" maxlength="60" value="{finder}" autocomplete="off" enterkeyhint="done"></div>
 </div>
+<div class="list">{picker}</div>
 <div class="list">
 <div class="field"><span class="field-label" id="start-label">Starts</span><div class="segmented" role="radiogroup" aria-labelledby="start-label"><input class="segment-input" type="radio" id="start-now" name="start_mode" value="now"{now_checked}><label class="segment" for="start-now">Now</label><input class="segment-input" type="radio" id="start-later" name="start_mode" value="later"{later_checked}><label class="segment" for="start-later">Later</label></div></div>
 <div class="field field-later"><div class="field-head"><label class="field-label" for="start_at">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="start_at" type="datetime-local" name="start_at" value="{start_at}" data-min="{min}" data-max="{max}" data-start-input></div>
@@ -152,6 +160,13 @@ pub fn render_post_screen(
 <div class="sheet-actions"><button class="button button-prominent button-large" type="submit">Post</button></div>
 </form>"#,
         description = escape_html(&values.description),
+        // A pin that failed to parse is dropped from the picker; the error above says why.
+        picker = map::render_picker(
+            MapPin::parse_optional(&values.pin_x, &values.pin_y)
+                .ok()
+                .flatten(),
+            "Tap the spot so people can see where it is. Your typed place still says the floor and table.",
+        ),
         place = escape_html(&values.place),
         finder = escape_html(&values.finder_note),
         now_checked = checked(values.start == StartChoice::Now),

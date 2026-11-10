@@ -4,6 +4,7 @@ use crate::domain::Sesh;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page, time_tag,
 };
+use crate::views::map;
 
 /// Renders the check-in screen for a scheduled sesh.
 #[must_use]
@@ -34,6 +35,7 @@ pub fn render_checkin_screen(ctx: PageContext<'_>, sesh: &Sesh) -> String {
 <form class="form" method="post" action="/sesh/{id}/checkin">
 <div class="list"><div class="field"><label class="field-label" for="place">Where are you?</label><input id="place" name="place" required maxlength="80" value="{place}" autocomplete="off"></div></div>
 <p class="footnote">If the planned spot is taken, type where you are instead.</p>
+<div class="list">{picker}</div>
 {action}
 </form>
 <div class="actions">{cancel}</div>"#,
@@ -41,6 +43,10 @@ pub fn render_checkin_screen(ctx: PageContext<'_>, sesh: &Sesh) -> String {
         day = day_phrase(&sesh.start_at.format_ist_day(ctx.now)),
         start = time_tag(sesh.start_at),
         place = escape_html(sesh.place.as_str()),
+        picker = map::render_picker(
+            sesh.pin,
+            "Move the pin if you are somewhere else, or clear it."
+        ),
     );
 
     let back = format!("/sesh/{id}/host");

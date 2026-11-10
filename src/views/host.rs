@@ -12,6 +12,7 @@ use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page,
     share_button, time_tag,
 };
+use crate::views::map;
 
 /// Ways to move the end time later, as `(minutes, label)`.
 const EXTENSIONS: [(u16, &str); 4] = [
@@ -295,6 +296,20 @@ fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp) {
         desc = escape_html(sesh.description.as_str()),
         place = escape_html(sesh.place.as_str()),
         finder = escape_html(finder),
+    );
+
+    let _ = write!(
+        html,
+        r#"<li><details class="disclosure"><summary class="row row-button row-summary"><span class="row-label">Map pin</span><span class="row-value">{pinned}</span></summary><form class="disclosure-body" method="post" action="/sesh/{id}/pin">{picker}<button class="button button-prominent" type="submit">Save pin</button></form></details></li>"#,
+        pinned = if sesh.pin.is_some() {
+            "On the map"
+        } else {
+            "None"
+        },
+        picker = map::render_picker(
+            sesh.pin,
+            "Tap where you are. Clear it to take the sesh off the map."
+        ),
     );
 
     let end = if sesh.is_live() {

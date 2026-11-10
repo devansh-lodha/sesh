@@ -46,11 +46,13 @@ src/
     ├── in_sesh.rs       # Screen 8: timer only
     ├── you.rs           # Screen 9: the You tab: your seshes, display name, appearance, feedback, sign-out, end all
     ├── calendar.rs      # iCalendar export (RFC 5545 escaping and folding) with a 10-minute reminder
+    ├── map.rs           # Campus map: board map with pins, sesh close-up, and the pin picker
     └── offline.rs       # Page the service worker serves when the network is gone
 assets/
 ├── app.css              # The design system: iOS 27 tokens for light and dark, Liquid Glass, components, motion
 ├── app.js               # Live refresh, countdowns, confirm sheet, wake lock, theme, share, small helpers
 ├── icons.svg            # One-stroke SVG icon sprite
+├── campus-map.svg       # Campus drawing layers from OpenStreetMap (ODbL), inlined by views/map.rs
 ├── sw.js                # Service worker: offline page and notification taps
 └── icon*.png, icon.svg  # App icons for the manifest and iOS home screen
 tests/
@@ -139,7 +141,7 @@ Every published change gets a version number and a scope (one sesh, or the whole
 3. HTTP flows (`tests/http_flows.rs`): `tower::ServiceExt::oneshot` against the router for flows, privacy, auth, redirects, headers, and each fixed regression. Google sign-in runs end to end against a local stand-in for the token endpoint.
 4. Invariants (`tests/invariants.rs`): 64 seeded runs of 400 random actions by six people, checking after every step that nobody holds two seats, seats never exceed capacity, hosts never overlap or sit in their own sesh, removed people stay out, nothing outlives its end, and notices never dangle; each run also round-trips through a snapshot.
 5. Persistence (`tests/restart.rs`, `tests/totals_persistence.rs`): atomic saves, restores, deletion on read, age limits, and corrupt files, in `target/` scratch directories.
-6. Unit tests in `src/http/auth.rs`, `src/http/google.rs`, and `src/views/calendar.rs`: cookies, ID token claims, base64url, and iCalendar folding.
+6. Unit tests in `src/http/auth.rs`, `src/http/google.rs`, `src/views/calendar.rs`, `src/views/map.rs`, and `src/domain/types.rs`: cookies, ID token claims, base64url, iCalendar folding, the map close-up near its edges, and pins off the map.
 7. Gate commands before every commit (CI runs the same on every push):
    - `cargo fmt --check`
    - `cargo check --all-targets --all-features`
@@ -157,3 +159,7 @@ Hostname rules from Google OAuth: redirect URIs need HTTPS, no raw IP, and a nam
 
 - Measure posting time and board load on real phones during the pilot.
 - Revisit push notifications only if hosts miss Still here? or Can't find host prompts in practice; the design notes in `sesh_spec.md` say what it would cost.
+
+### Campus map
+
+`assets/campus-map.svg` holds only the drawing layers (land, green, water, paths, roads, buildings, and place names) for the core campus, 1000 by 1199 units, generated once from an OpenStreetMap extract of the campus (bounding box 23.2064 to 23.2172 N, 72.6820 to 72.6918 E) with an equirectangular projection. `views/map.rs` inlines it inside its own `<svg>`: the whole campus on the board, a 400-unit square around the pin on a sesh page, and a picker in forms. Inlining keeps the map on Sesh's own origin and lets `app.css` colour it for light and dark. Pins are stored as `MapPin` in thousandths of the width and height, so redrawing the map at another size keeps them in place. To redraw it, export the area from openstreetmap.org, regenerate the layers with the same classes, and keep the OpenStreetMap credit.

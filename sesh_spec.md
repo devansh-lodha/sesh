@@ -25,7 +25,7 @@ Out of scope: chat or messaging; profiles, followers, or ratings, and showing an
 Post a sesh:
 
 1. Write one line on what you are up to (up to 100 characters).
-2. Write where, the way you would tell a friend.
+2. Write where, the way you would tell a friend. Optionally, tap the campus map to pin the spot.
 3. Optionally, add how to find you (up to 60 characters).
 4. Pick a start (now, or any time in the next 7 days) and an end: one of three clock times about 1, 2, and 3 hours later, or Other for any end time.
 5. Set the seats (1 to 20, or No limit), then post.
@@ -100,7 +100,15 @@ A scheduled sesh goes live only when its host checks in, and is cancelled if the
 
 ## Location and safety
 
-Places are typed, not picked from a list. Students already describe campus spots in shorthand, and the spots themselves change, so there is nothing to compile or maintain. The app shows no map and never reads location.
+Places are typed, not picked from a list. Students already describe campus spots in shorthand, and the spots themselves change, so there is nothing to compile or maintain. The app never reads location.
+
+A campus map helps people see where seshes are at a glance:
+
+- The host can pin the spot by tapping the map. The pin is optional and the typed place stays required, since a pin shows the building but not the floor, room, or table.
+- The map is drawn from OpenStreetMap data and served by Sesh itself, credited to OpenStreetMap contributors. No map service, script, or image is loaded from another site, so viewing it tells nobody else anything.
+- The board has a List and a Map view; List is the default. On the map, each live and upcoming sesh with a pin links to its page, and seshes without a pin stay listed below it.
+- A sesh page with a pin shows a close-up of the map around it.
+- A pin on an upcoming sesh is a plan like its place: the host can move or clear it at check-in or from the host screen.
 
 - A scheduled sesh's place is only a plan until check-in, when the host confirms or updates it. Joiners can only head over after that, so they always walk to where the host actually is.
 - Academic Block rooms follow the Room Booking System. If a planned room is in use, the host picks another spot at check-in, and the sesh shows the new spot once live.
@@ -139,6 +147,7 @@ The board is an installable web app. Its Now tab shows the one thing that needs 
 | Seat | Until released or the sesh ends |
 | Arrival code | Changes every minute; gone once the seat is confirmed or released |
 | Removed list and wrong-code counts | Until the sesh ends |
+| Map pin | A point on the campus map, as public as the typed place; deleted with the sesh |
 | Notice | Shown once, then deleted; unseen ones expire after an hour |
 | Appearance choice | A cookie on the device saying light or dark; absent means follow the phone |
 | Display name choice | A signed cookie on the device holding the one word shown instead of the Google first name; cleared on sign-out |
@@ -154,11 +163,11 @@ Never collected: location, contacts, device identifiers, browsing activity, or a
 A floating tab bar switches between Now and You, with a separate Post button beside it.
 
 1. Sign in: Continue with Google for IITGN accounts, then, once per device, one screen on how the app works. Development builds also offer an email form.
-2. Now: the most urgent item, live and upcoming seshes, and search once the board is busy.
-3. Post sheet: the posting steps and the two reminders on one screen.
-4. Check in: I'm here, with the planned place shown to confirm or edit, and when check-in opens if it has not yet.
-5. Host view: the table badge in large type with each arrival code, people on the way with Arrived and Remove, and Manage (end time, details, end). Codes refresh on their own each minute.
-6. Sesh detail: description, where, time, seats left, and On my way (5, 10, or 15 minutes), or Add to calendar when upcoming.
+2. Now: the most urgent item, live and upcoming seshes, and search once the board is busy. A List and Map switch shows the seshes on the campus map.
+3. Post sheet: the posting steps, an optional pin on the campus map, and the two reminders on one screen.
+4. Check in: I'm here, with the planned place and pin shown to confirm or edit, and when check-in opens if it has not yet.
+5. Host view: the table badge in large type with each arrival code, people on the way with Arrived and Remove, and Manage (end time, details, map pin, end). Codes refresh on their own each minute.
+6. Sesh detail: description, where, a close-up of the map when pinned, time, seats left, and On my way (5, 10, or 15 minutes), or Add to calendar when upcoming.
 7. On the way: where, how to find the host, the host's first name, code entry, Can't find host, and Cancel seat.
 8. In sesh: time left, a reminder to put the phone away, and Leave. Nothing else.
 9. You: your seshes and seat, the name others see (any single word, your Google first name until changed), Appearance (Automatic, Light, Dark), pilot feedback (shown only when it has somewhere to go), How Sesh works, Sign out, End all my activity, and one line on what is never kept.

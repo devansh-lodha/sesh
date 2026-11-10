@@ -19,7 +19,7 @@ use tower_http::trace::TraceLayer;
 use crate::config::RunMode;
 use crate::domain::{
     ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
-    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    MapPin, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
@@ -27,7 +27,7 @@ use crate::http::{auth, feedback, google, pwa, sse};
 use crate::state::AppState;
 use crate::views;
 use crate::views::auth::SignInOptions;
-use crate::views::board::BoardView;
+use crate::views::board::{BoardLayout, BoardView};
 use crate::views::calendar::CalendarAudience;
 use crate::views::detail::{DetailView, JoinState};
 use crate::views::host::HostView;
@@ -100,6 +100,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sesh/{id}/end-time", post(post_end_time))
         .route("/sesh/{id}/schedule", post(post_schedule_sesh))
         .route("/sesh/{id}/edit", post(post_edit_sesh))
+        .route("/sesh/{id}/pin", post(post_set_pin))
         .route("/sesh/{id}/end", post(post_end_sesh))
         .fallback(not_found)
         .layer(middleware::from_fn(refuse_cross_site_posts))
@@ -147,6 +148,9 @@ pub fn build_router(state: AppState) -> Router {
 struct SearchQuery {
     #[serde(default)]
     q: String,
+    /// `map` for the map view; anything else is the list.
+    #[serde(default)]
+    view: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,6 +223,10 @@ struct PostSeshForm {
     end_time: String,
     #[serde(default)]
     seats: String,
+    #[serde(default)]
+    pin_x: String,
+    #[serde(default)]
+    pin_y: String,
 }
 
 impl PostSeshForm {
@@ -246,6 +254,8 @@ impl PostSeshForm {
             until: or_default(self.until, defaults.until),
             end_time: or_default(self.end_time, defaults.end_time),
             seats: or_default(self.seats, defaults.seats),
+            pin_x: self.pin_x,
+            pin_y: self.pin_y,
         }
     }
 }
@@ -254,6 +264,18 @@ impl PostSeshForm {
 struct CheckInForm {
     #[serde(default)]
     place: String,
+    #[serde(default)]
+    pin_x: String,
+    #[serde(default)]
+    pin_y: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PinForm {
+    #[serde(default)]
+    pin_x: String,
+    #[serde(default)]
+    pin_y: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -697,6 +719,11 @@ async fn get_board(
                 hosted: &hosted,
                 held,
                 feedback: state.config().feedback_url.is_some(),
+                layout: if query.view == "map" {
+                    BoardLayout::Map
+                } else {
+                    BoardLayout::List
+                },
             })
         })
         .await?;
@@ -882,6 +909,7 @@ fn parse_post(
     let place = Place::try_new(&values.place)?;
     let finder_note = FinderNote::parse_optional(Some(&values.finder_note))?;
     let capacity: SeatCapacity = values.seats.parse()?;
+    let pin = MapPin::parse_optional(&values.pin_x, &values.pin_y)?;
     let start_at = match values.start {
         StartChoice::Later => {
             Some(Timestamp::parse_ist_datetime_local(&values.start_at)?.round_to_minutes(5))
@@ -919,7 +947,8 @@ fn parse_post(
         start_at,
         end_at,
         capacity,
-    ))
+    )
+    .with_pin(pin))
 }
 
 async fn post_create_sesh(
@@ -1218,13 +1247,17 @@ async fn post_checkin_sesh(
 ) -> Result<Response, AppError> {
     let sesh_id = SeshId::new(id);
     let now = Timestamp::now();
-    let outcome = match Place::try_new(&form.place) {
-        Ok(place) => {
+    let parsed = Place::try_new(&form.place)
+        .and_then(|place| Ok((place, MapPin::parse_optional(&form.pin_x, &form.pin_y)?)));
+    let outcome = match parsed {
+        Ok((place, pin)) => {
             state
                 .act(now, |board| {
-                    board
-                        .check_in_sesh(sesh_id, session.user_id, place, now)
-                        .map(|mutation| ((), mutation))
+                    // Confirming the place and the pin together, so a refused check-in moves
+                    // neither.
+                    let checked_in = board.check_in_sesh(sesh_id, session.user_id, place, now)?;
+                    let pinned = board.set_pin(sesh_id, session.user_id, pin, now)?;
+                    Ok(((), checked_in.merge(pinned)))
                 })
                 .await
         }
@@ -1601,6 +1634,33 @@ async fn post_edit_sesh(
     match outcome {
         Ok(()) => Ok(Redirect::to(&back).into_response()),
         Err(err) => explain_failure(&state, &session, now, "Couldn't save changes", err, &back),
+    }
+}
+
+async fn post_set_pin(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+    Form(form): Form<PinForm>,
+) -> Result<Response, AppError> {
+    let sesh_id = SeshId::new(id);
+    let now = Timestamp::now();
+    let back = format!("/sesh/{sesh_id}/host");
+    let outcome = match MapPin::parse_optional(&form.pin_x, &form.pin_y) {
+        Ok(pin) => {
+            state
+                .act(now, |board| {
+                    board
+                        .set_pin(sesh_id, session.user_id, pin, now)
+                        .map(|mutation| ((), mutation))
+                })
+                .await
+        }
+        Err(err) => Err(err),
+    };
+    match outcome {
+        Ok(()) => Ok(Redirect::to(&back).into_response()),
+        Err(err) => explain_failure(&state, &session, now, "Couldn't move the pin", err, &back),
     }
 }
 

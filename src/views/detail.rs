@@ -8,6 +8,7 @@ use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, place_label, render_page, share_button,
     time_tag,
 };
+use crate::views::map;
 
 /// Seat dots are drawn up to this many seats; larger limits read better as a number.
 const MAX_DOTS: u8 = 8;
@@ -110,6 +111,7 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
     let body = format!(
         r#"<header class="hero"><h1 class="title1">{desc}</h1>{status}</header>
 {late}
+{close_up}
 <ul class="list">
 <li class="row row-static"><span class="row-label">{where_label}</span><span class="row-value">{place}</span></li>
 <li class="row row-static"><span class="row-label">When</span><span class="row-value">{when}</span></li>
@@ -117,6 +119,7 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
 </ul>
 {action}"#,
         where_label = place_label(sesh),
+        close_up = sesh.pin.map_or_else(String::new, map::render_close_up),
         seats = seat_summary(sesh),
         action = render_action(view),
     );
