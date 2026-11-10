@@ -4,7 +4,8 @@ use crate::domain::sesh::MAX_WRONG_CODES;
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh};
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page, time_tag,
+    Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, place_label, render_page,
+    time_tag,
 };
 
 /// Everything the on-the-way screen shows.
@@ -37,7 +38,7 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         SeatStatus::Arrived { arrived_at } => arrived_at,
     };
 
-    let tries_left = seat.code_tries_left();
+    let tries_left = sesh.code_tries_left(seat.user_id);
     let code_section = if sesh.is_scheduled() {
         format!(
             r#"<p class="callout">Your seat is reserved. Once {host} checks in at the spot, the arrival code box will appear here automatically.</p><div class="section">{}</div>"#,
@@ -103,13 +104,14 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         r#"{hold_banner}
 <header class="hero"><h1 class="title1">{desc}</h1></header>
 <ul class="list">
-<li class="row row-static"><span class="row-label">Where</span><span class="row-value">{place}</span></li>
+<li class="row row-static"><span class="row-label">{where_label}</span><span class="row-value">{place}</span></li>
 <li class="row row-static"><span class="row-label">Host</span><span class="row-value">{host}</span></li>
 <li class="row row-static"><span class="row-label">How to find them</span><span class="row-value">{finder}</span></li>
 </ul>
 <section class="section"><h2 class="section-title">When you get there</h2>{code_section}</section>
 <div class="actions">{help}{cancel}</div>"#,
         desc = escape_html(sesh.description.as_str()),
+        where_label = place_label(sesh),
         place = escape_html(sesh.place.as_str()),
     );
 

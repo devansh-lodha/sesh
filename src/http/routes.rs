@@ -5,8 +5,10 @@
 //! says what happened and returns to the screen the person came from.
 
 use axum::Router;
-use axum::extract::{Form, Path, Query, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::extract::{Form, Path, Query, Request, State};
+use axum::http::uri::Authority;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{AppendHeaders, Html, IntoResponse as _, Redirect, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -16,12 +18,12 @@ use tower_http::trace::TraceLayer;
 
 use crate::config::RunMode;
 use crate::domain::{
-    ArrivalCode, BoardMutation, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote,
-    FirstName, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
+    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
-use crate::http::{auth, google, pwa, sse};
+use crate::http::{auth, feedback, google, pwa, sse};
 use crate::state::AppState;
 use crate::views;
 use crate::views::auth::SignInOptions;
@@ -32,7 +34,7 @@ use crate::views::host::HostView;
 use crate::views::layout::{PageContext, Theme};
 use crate::views::on_way::OnTheWayView;
 use crate::views::post::{PostFormValues, StartChoice};
-use crate::views::you::YouView;
+use crate::views::you::{FeedbackBox, YouView};
 
 /// Scripts, styles, images, and connections come only from Sesh itself (plus Google profile
 /// avatars); the page cannot be framed and forms can only post back to Sesh.
@@ -68,8 +70,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/you", get(get_you))
         .route("/you/name", post(post_change_name))
         .route("/you/theme", post(post_theme))
-        .route("/you/unblock", post(post_unblock_user))
-        .route("/you/feedback", post(post_feedback))
+        .route("/you/feedback", get(get_feedback).post(post_feedback))
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
         .route("/post", get(get_post_form).post(post_create_sesh))
@@ -95,16 +96,13 @@ pub fn build_router(state: AppState) -> Router {
             "/sesh/{id}/seats/{seat_id}/remove",
             post(post_host_remove_seat),
         )
-        .route(
-            "/sesh/{id}/seats/{seat_id}/block",
-            post(post_host_block_seat),
-        )
         .route("/sesh/{id}/extend", post(post_extend_sesh))
         .route("/sesh/{id}/end-time", post(post_end_time))
         .route("/sesh/{id}/schedule", post(post_schedule_sesh))
         .route("/sesh/{id}/edit", post(post_edit_sesh))
         .route("/sesh/{id}/end", post(post_end_sesh))
         .fallback(not_found)
+        .layer(middleware::from_fn(refuse_cross_site_posts))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -187,12 +185,6 @@ struct ThemeForm {
 struct NameForm {
     #[serde(default)]
     first_name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct UnblockForm {
-    #[serde(default)]
-    user_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -310,6 +302,46 @@ enum Route {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+/// Refuses form posts that another website made the browser send, a second guard beside
+/// the session cookie's `SameSite=Lax`.
+async fn refuse_cross_site_posts(request: Request, next: Next) -> Response {
+    if request.method() == Method::POST && is_cross_site(&request) {
+        let page = views::layout::render_error_page(
+            StatusCode::FORBIDDEN,
+            "that form came from another website, so Sesh did not act on it",
+        );
+        return (StatusCode::FORBIDDEN, Html(page)).into_response();
+    }
+    next.run(request).await
+}
+
+/// Whether the browser says this request came from somewhere other than Sesh itself.
+///
+/// Current browsers send `Sec-Fetch-Site`, which is trusted when present. Pages here send no
+/// referrer, so their own plain form posts carry `Origin: null`; only a real `Origin` that
+/// differs from the address the request came to counts against older browsers.
+fn is_cross_site(request: &Request) -> bool {
+    let headers = request.headers();
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return !matches!(site.as_bytes(), b"same-origin" | b"none");
+    }
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    if origin == "null" {
+        return false;
+    }
+    let origin_authority = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().authority().map(Authority::as_str));
+    host.is_none_or(|host| !origin_authority.eq_ignore_ascii_case(host))
 }
 
 async fn not_found() -> Response {
@@ -550,6 +582,10 @@ fn signed_out(mode: RunMode) -> Response {
                 header::SET_COOKIE,
                 AuthSession::clear_picture_cookie_header(mode),
             ),
+            (
+                header::SET_COOKIE,
+                AuthSession::clear_custom_name_cookie_header(mode),
+            ),
             (header::LOCATION, String::from("/signin")),
         ]),
     )
@@ -660,6 +696,7 @@ async fn get_board(
                 upcoming: &upcoming,
                 hosted: &hosted,
                 held,
+                feedback: state.config().feedback_url.is_some(),
             })
         })
         .await?;
@@ -676,15 +713,27 @@ async fn get_you(
     session: AuthSession,
     headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
+    render_you(&state, &session, &headers, FeedbackBox::default())
+        .await
+        .map(Html)
+}
+
+/// Renders the You tab. The feedback box shows only when notes have somewhere to go.
+async fn render_you(
+    state: &AppState,
+    session: &AuthSession,
+    headers: &HeaderMap,
+    feedback: FeedbackBox<'_>,
+) -> Result<String, AppError> {
     let now = Timestamp::now();
     let version = state.version();
-    let theme = theme_of(&headers);
-    let html = state
+    let theme = theme_of(headers);
+    let feedback = state.config().feedback_url.is_some().then_some(feedback);
+    state
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
-            let blocked = board.blocked_by(session.user_id);
             views::you::render_you_screen(&YouView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
@@ -692,11 +741,10 @@ async fn get_you(
                 first_name: &session.first_name,
                 hosted: &hosted,
                 held,
-                blocked,
+                feedback,
             })
         })
-        .await?;
-    Ok(Html(html))
+        .await
 }
 
 async fn post_change_name(
@@ -755,47 +803,48 @@ async fn post_change_name(
         .into_response())
 }
 
-async fn post_unblock_user(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Form(form): Form<UnblockForm>,
-) -> Result<Response, AppError> {
-    let now = Timestamp::now();
-    if let Some(target_id) = UserId::from_hex(form.user_id.trim()) {
-        state
-            .act(now, |board| {
-                let mutation = board.unblock_user(session.user_id, target_id);
-                Ok(((), mutation))
-            })
-            .await?;
-    }
-    Ok(Redirect::to("/you").into_response())
+/// The feedback box lives on the You tab. A failed send leaves this address in the
+/// browser, so reloading it lands back there instead of on an error.
+async fn get_feedback() -> Redirect {
+    Redirect::to("/you#feedback")
 }
 
+/// Passes a note on to the team without the sender's name. If it cannot be sent, the You
+/// tab comes back with the note still typed and the reason above it.
 async fn post_feedback(
     State(state): State<AppState>,
     session: AuthSession,
+    headers: HeaderMap,
     Form(form): Form<FeedbackForm>,
 ) -> Result<Response, AppError> {
     let now = Timestamp::now();
+    let Some(url) = state.config().feedback_url.as_deref() else {
+        let off = AppError::Conflict(String::from("feedback isn't set up on this server"));
+        return explain_failure(&state, &session, now, "Couldn't send feedback", off, "/you");
+    };
     let message = match FeedbackMessage::try_new(&form.message) {
         Ok(msg) => msg,
         Err(err) => {
             return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
         }
     };
-    state
-        .act(now, |board| {
-            board.submit_feedback(session.first_name.clone(), &message, now);
-            board.push_flash(
-                session.user_id,
-                now,
-                "Thanks for the feedback",
-                "Your note was saved for the Sesh team.",
-            );
-            Ok(((), BoardMutation::default()))
-        })
-        .await?;
+    if let Err(err) = feedback::send(url, &message).await {
+        tracing::warn!(error = %err, "feedback could not be passed on");
+        let kept = FeedbackBox {
+            draft: &form.message,
+            error: Some(
+                "Couldn't reach the Sesh team, so your note is still here. Try again in a moment.",
+            ),
+        };
+        let html = render_you(&state, &session, &headers, kept).await?;
+        return Ok((StatusCode::BAD_GATEWAY, Html(html)).into_response());
+    }
+    state.flash(
+        session.user_id,
+        now,
+        "Thanks for the feedback",
+        "It went to the Sesh team without your name.",
+    );
     Ok(Redirect::to("/you").into_response())
 }
 
@@ -943,8 +992,7 @@ async fn get_sesh_detail(
             let Some(sesh) = board.get_sesh(sesh_id) else {
                 return Redirect::to("/").into_response();
             };
-            let join = if sesh.removed.contains(&user_id) || board.is_blocked(sesh.host_id, user_id)
-            {
+            let join = if sesh.removed.contains(&user_id) {
                 JoinState::Removed
             } else if let Some(hosted) = board.live_sesh_hosted_by(user_id) {
                 JoinState::HostingLive { hosted }
@@ -1389,28 +1437,6 @@ async fn post_host_remove_seat(
     match outcome {
         Ok(()) => Ok(Redirect::to(&back).into_response()),
         Err(err) => explain_failure(&state, &session, now, "Couldn't remove them", err, &back),
-    }
-}
-
-async fn post_host_block_seat(
-    State(state): State<AppState>,
-    session: AuthSession,
-    Path((id, seat_raw)): Path<(u64, u64)>,
-) -> Result<Response, AppError> {
-    let sesh_id = SeshId::new(id);
-    let seat_id = SeatId::new(seat_raw);
-    let now = Timestamp::now();
-    let outcome = state
-        .act(now, |board| {
-            board
-                .block_seat_holder(sesh_id, session.user_id, seat_id, now)
-                .map(|mutation| ((), mutation))
-        })
-        .await;
-    let back = format!("/sesh/{sesh_id}/host");
-    match outcome {
-        Ok(()) => Ok(Redirect::to(&back).into_response()),
-        Err(err) => explain_failure(&state, &session, now, "Couldn't block them", err, &back),
     }
 }
 

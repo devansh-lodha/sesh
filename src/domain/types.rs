@@ -798,39 +798,6 @@ impl fmt::Display for FeedbackMessage {
     }
 }
 
-/// A person blocked by a host from joining any of that host's seshes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BlockedPerson {
-    /// Opaque identifier of the blocked person.
-    pub user_id: UserId,
-    /// First name as seen when they were blocked, so the host can manage their block list.
-    pub first_name: FirstName,
-}
-
-impl BlockedPerson {
-    /// Creates a blocked person record.
-    #[must_use]
-    pub const fn new(user_id: UserId, first_name: FirstName) -> Self {
-        Self {
-            user_id,
-            first_name,
-        }
-    }
-}
-
-/// One feedback item submitted during the campus pilot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct FeedbackEntry {
-    /// Timestamp when the feedback was sent.
-    pub created_at: Timestamp,
-    /// First name of the person who sent it.
-    pub first_name: FirstName,
-    /// Feedback text.
-    pub message: String,
-}
-
 /// Computes RFC 2104 HMAC-SHA256 in pure safe Rust using `sha2::Sha256`.
 #[must_use]
 pub fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {

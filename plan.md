@@ -15,21 +15,22 @@ Follow the `foo.rs` + `foo/bar.rs` leaf-module rule (`clippy::mod_module_files =
 src/
 ├── main.rs              # Bootstrap: config, tracing, totals and board restore, ticker, listener, shutdown that saves both
 ├── lib.rs               # Crate root re-exports, used by integration tests
-├── config.rs            # AppConfig from env; RunMode; GoogleConfig; public URL; ConfigError
+├── config.rs            # AppConfig from env; RunMode; GoogleConfig; public URL; feedback URL; ConfigError
 ├── error.rs             # AppError (thiserror) and its IntoResponse error page
 ├── domain.rs            # Re-exports for the domain layer
 ├── domain/
 │   ├── types.rs         # Newtypes (Description, Place, FinderNote, SeatCapacity, ...), Timestamp with IST helpers, Notice, HMAC
 │   ├── code.rs          # 3-digit per-seat arrival codes from HMAC(secret, sesh, seat, minute), collision-free within a sesh
-│   ├── sesh.rs          # Sesh and Seat state, prompts, check-in window, overlap, code grace and try limit
+│   ├── sesh.rs          # Sesh and Seat state, prompts, check-in window, overlap, code grace, per-person try limit
 │   └── board.rs         # BoardState: every rule, timer (tick), notice, and daily total; BoardMutation; BoardSnapshot
 ├── state.rs             # AppState: RwLock<BoardState>, act/render, change version + recent buffer, shutdown, totals and snapshot I/O
 ├── http.rs              # Re-exports for the HTTP layer
 ├── http/
 │   ├── auth.rs          # Signed session cookie, Google sign-in flow cookie (state, nonce, next), AuthSession extractor, safe redirects
+│   ├── feedback.rs      # Sends pilot feedback, with no name, to the team's sheet (ureq on the blocking pool)
 │   ├── google.rs        # OAuth code exchange (ureq on the blocking pool) and ID token claim checks for iitgn.ac.in
-│   ├── routes.rs        # Router, security headers, and thin handlers for every screen and action
-│   ├── sse.rs           # Long-poll Server-Sent Events: which seshes changed; pages from before a restart refresh
+│   ├── routes.rs        # Router, security headers, cross-site post guard, and thin handlers for every screen and action
+│   ├── sse.rs           # Long-poll Server-Sent Events for signed-in pages: which seshes changed; pages from before a restart refresh
 │   └── pwa.rs           # Manifest, service worker, offline page, versioned static assets
 ├── views.rs             # Re-exports for the view layer
 └── views/
@@ -40,10 +41,10 @@ src/
     ├── post.rs          # Screen 3: post sheet with preserved values on error
     ├── checkin.rs       # Screen 4: check-in with the window's opening time
     ├── host.rs          # Screen 5: full-screen table badge with live codes, people, and controls
-    ├── detail.rs        # Screen 6: detail with a typed JoinState (Open, Full, Upcoming, Removed, HostingLive)
+    ├── detail.rs        # Screen 6: detail with a typed JoinState (Open, Full, Removed, HostingLive)
     ├── on_way.rs        # Screen 7: on the way, code entry, Can't find host, Cancel seat
     ├── in_sesh.rs       # Screen 8: timer only
-    ├── you.rs           # Screen 9: the You tab: your seshes, appearance, sign-out, end all
+    ├── you.rs           # Screen 9: the You tab: your seshes, display name, appearance, feedback, sign-out, end all
     ├── calendar.rs      # iCalendar export (RFC 5545 escaping and folding) with a 10-minute reminder
     └── offline.rs       # Page the service worker serves when the network is gone
 assets/
@@ -63,7 +64,8 @@ deploy/
 ├── setup.sh             # One-time server setup: Caddy, sesh user, folders, service, env file
 ├── activate.sh          # Switches to an uploaded release; rolls back if the health check fails
 ├── sesh.service         # Hardened systemd unit
-└── sesh.env.example     # Production environment template
+├── sesh.env.example     # Production environment template
+└── feedback-sheet.gs    # Apps Script web app that adds feedback notes to the team's sheet
 .github/workflows/
 └── deploy.yml           # Push to main: fmt, clippy, test, release build, upload, activate
 ```
@@ -108,11 +110,11 @@ Google's authorization code flow with `hd=iitgn.ac.in`. State, nonce, and the re
 
 ### Restarts
 
-On SIGTERM the server stops accepting requests, ends long polls, saves totals, and writes the live board (seshes, seats, notices, id counters, live-update version) atomically. On start it reads and immediately deletes that file, ignores it if older than 15 minutes, restores the board, and lets the next tick end whatever expired meanwhile. Pages left open keep their version numbers; a page that has seen a later version than the server knows refreshes at once.
+On SIGTERM the server stops accepting requests, ends long polls, saves totals, and writes the live board (seshes, seats, notices, id counters, live-update version) atomically. On start it binds its port first, so a start that cannot listen leaves the file for the next one, then reads and immediately deletes that file, ignores it if older than 15 minutes, restores the board, and lets the next tick end whatever expired meanwhile. Pages left open keep their version numbers; a page that has seen a later version than the server knows refreshes at once.
 
 ### Live Updates
 
-Every published change gets a version number and a scope (one sesh, or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` is a long poll: it answers with the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or with a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them, and swap content in place without interrupting typing, taps, open disclosures or sheets, or submits; held-back refreshes run once those end.
+Every published change gets a version number and a scope (one sesh, or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` answers only signed-in pages and is a long poll: it answers with the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or with a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them, and swap content in place without interrupting typing, taps, open disclosures or sheets, or submits; held-back refreshes run once those end.
 
 ### Client
 
@@ -147,9 +149,9 @@ Every published change gets a version number and a scope (one sesh, or the whole
 
 ## 6. Hosting and Deployment
 
-Recommended: an Azure for Students VM (free for students with an iitgn.ac.in account, no card; Central India region for low latency), with Caddy for automatic HTTPS and a free DuckDNS name. Every push to `main` runs the gates in GitHub Actions, builds the release binary, uploads it to `/srv/sesh/releases/<name>`, and `deploy/activate.sh` flips the `current` symlink, restarts the service, and rolls back if `/health` does not answer. The restart takes about a second, and the board snapshot means nobody loses a sesh or seat. Fallbacks: AWS's free plan in Mumbai with the same recipe (six months), or Railway Hobby (5 USD a month, push to deploy).
+Recommended: an Azure for Students VM (free for students with an iitgn.ac.in account, no card; Central India region for low latency), with Caddy for automatic HTTPS and a domain name (a domain of your own, or a free DuckDNS name). Every push to `main` runs the gates in GitHub Actions, builds the release binary, uploads it to `/srv/sesh/releases/<name>`, and `deploy/activate.sh` flips the `current` symlink, restarts the service, and rolls back if `/health` does not answer. The restart takes about a second, and the board snapshot means nobody loses a sesh or seat. Fallbacks: AWS's free plan in Mumbai with the same recipe (six months), or Railway Hobby (5 USD a month, push to deploy).
 
-Hostname rules from Google OAuth: redirect URIs need HTTPS, no raw IP, and a domain on the Public Suffix List, which `duckdns.org` is. Choose the name once; installed PWAs are tied to it.
+Hostname rules from Google OAuth: redirect URIs need HTTPS, no raw IP, and a name under a public suffix (any registered domain, or `duckdns.org`). Choose the name once; installed PWAs are tied to it.
 
 ## 7. Next Steps
 

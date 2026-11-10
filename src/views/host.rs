@@ -239,18 +239,9 @@ fn render_people(html: &mut String, sesh: &Sesh) {
             ),
             "button button-plain button-small destructive",
         );
-        let block = confirmed_action(
-            &format!("/sesh/{id}/seats/{seat_id}/block"),
-            "Block",
-            &format!(
-                "Block {}? They will be removed and won't be able to join any sesh you host.",
-                seat.first_name.as_str()
-            ),
-            "button button-plain button-small destructive",
-        );
         let _ = write!(
             html,
-            r#"<li class="row"><span class="row-text"><span class="row-title">{name}</span><span class="row-sub">{sub}</span></span><span class="row-actions">{arrive_button}{remove}{block}</span></li>"#
+            r#"<li class="row"><span class="row-text"><span class="row-title">{name}</span><span class="row-sub">{sub}</span></span><span class="row-actions">{arrive_button}{remove}</span></li>"#
         );
     }
     html.push_str("</ul></section>");

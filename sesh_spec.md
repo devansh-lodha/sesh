@@ -1,6 +1,6 @@
-# Sesh: Build Spec v1.2
+# Sesh: Build Spec v1.3
 
-Nov 1, 2026 · @Devansh · updated Nov 3, 2026
+Nov 1, 2026 · @Devansh · updated Nov 9, 2026
 
 Sesh is a live board where anyone at IITGN posts what they are doing and where, others walk over to join, and the app steps back. Each post is called a sesh.
 
@@ -18,7 +18,7 @@ The app exists to start in-person meetings, not to host them. Every rule in this
 - It looks and behaves like a calm, native phone app: familiar controls, clear states, and nothing that needs explaining.
 - People shape their own seshes: any spot, any length, any number of seats, with sensible defaults so the common case is still one tap.
 
-Out of scope: chat or messaging; profiles, photos, followers, or ratings; categories, tags, feeds, recommendations, likes, streaks, or badges; maps, or reading or tracking anyone's location; dashboards or analytics about people or places; reporting systems; integrations with other platforms; AI features.
+Out of scope: chat or messaging; profiles, followers, or ratings, and showing anyone's photo to others; categories, tags, feeds, recommendations, likes, streaks, or badges; maps, or reading or tracking anyone's location; dashboards or analytics about people or places; reporting systems; integrations with other platforms; AI features.
 
 ## Core flows
 
@@ -42,8 +42,8 @@ The posting screen carries two short reminders:
 Check in (host):
 
 - A sesh posted for now is live at once, since the host is already there.
-- A scheduled sesh shows as upcoming. Anyone can reserve a seat ahead, and seat holders are told when the host checks in. Anyone can tap Add to calendar: the phone's own calendar reminds them 10 minutes before, with nothing stored by Sesh.
-- Check-in opens 10 minutes before the start. The host taps I'm here and confirms or updates the place. Only then does the sesh go live.
+- A scheduled sesh shows as upcoming. Anyone can reserve a seat ahead, and seat holders are told when the host checks in. A reserved seat shows the host's first name and the planned spot; arrival codes, Can't find host, and the 15-minute hold start at check-in. Anyone can tap Add to calendar: the phone's own calendar reminds them 10 minutes before, with nothing stored by Sesh.
+- Check-in opens 10 minutes before the start. The host taps I'm here and confirms or updates the place. Only then does the sesh go live. A sesh that goes live early starts at check-in, so a host whose earlier sesh is still running checks in once it ends, or ends it first.
 - If the host has not checked in 15 minutes after the start (or by the end time, if that comes first), the sesh is cancelled and the host is told why.
 
 Join a sesh:
@@ -61,7 +61,7 @@ Manage a sesh (host):
 
 - Move the end time: +15 min, +30 min, +1 hour, +2 hours, or any exact time. Everyone holding a seat is notified.
 - Change the place or edit the description at any time. Everyone holding a seat is notified.
-- Remove anyone from the sesh without giving a reason. They cannot rejoin that sesh, though they still see it on the board.
+- Remove anyone from the sesh without giving a reason. They cannot rejoin that sesh, though they still see it on the board. Removal covers that sesh only; there is no blocking across seshes.
 - Answer Still here? every 2 hours. If there is no answer within 10 minutes, the sesh ends.
 - End the sesh early. Everyone holding a seat is notified and seats are released.
 
@@ -88,8 +88,8 @@ A scheduled sesh goes live only when its host checks in, and is cancelled if the
 | Can't find host | The host has 10 minutes to confirm, or the sesh ends; an earlier Still here? deadline still applies |
 | Seat hold before arrival | 15 minutes, then released |
 | Arrival code | 3 digits, one per person on the way; changes every minute; the previous code still works for 10 seconds after a change |
-| Wrong codes | 5 per seat; after that only the host's Arrived tap confirms arrival |
-| Seshes a person can host | Any number, as long as their times never overlap |
+| Wrong codes | 5 per person in each sesh, so leaving and rejoining does not reset them; after that only the host's Arrived tap confirms arrival |
+| Seshes a person can host | Up to 10 at once, live and upcoming together, as long as their times never overlap |
 | Seats a person can hold at once | 1; joining another sesh moves the seat |
 | Hosting and seats | Going live (posting for now or checking in) releases any seat you hold; scheduling ahead does not |
 | Removed people | Cannot rejoin that sesh |
@@ -112,7 +112,7 @@ Safety features:
 - Public cards show no names. First names and how to find the host are shared only between a host and the people holding seats.
 - A host can remove anyone from their sesh without giving a reason, and that person cannot rejoin it.
 - Check-ins, Still here?, and Can't find host make sure a host is actually there.
-- Arrival codes allow 5 tries per seat, so nobody can guess their way to "arrived".
+- Arrival codes allow 5 tries per person in each sesh, even across leaving and rejoining, so nobody can guess their way to "arrived".
 - Late-night seshes show a one-line reminder to meet in well-lit, busy places.
 
 ## Discovery and notifications
@@ -138,10 +138,13 @@ The board is an installable web app. Its Now tab shows the one thing that needs 
 | Sesh (description, where, how to find you, times) | Until it ends or is cancelled |
 | Seat | Until released or the sesh ends |
 | Arrival code | Changes every minute; gone once the seat is confirmed or released |
-| Removed list | Until the sesh ends |
+| Removed list and wrong-code counts | Until the sesh ends |
 | Notice | Shown once, then deleted; unseen ones expire after an hour |
 | Appearance choice | A cookie on the device saying light or dark; absent means follow the phone |
-| Board saved across a restart | Written only when the server stops, deleted the moment it starts again, and ignored if more than 15 minutes old |
+| Display name choice | A signed cookie on the device holding the one word shown instead of the Google first name; cleared on sign-out |
+| Profile photo | The address of the person's Google photo, in a signed cookie on the device, shown only to them; cleared on sign-out and after 7 days |
+| Feedback note | Only the text, sent to the team's feedback sheet with no name; Sesh keeps no copy |
+| Board saved across a restart | Written only when the server stops, deleted as soon as the next start is listening, and ignored if more than 15 minutes old |
 | Daily totals (seshes, seats, arrivals) | Counts only, never linked to people; kept on the server to evaluate the pilot |
 
 Never collected: location, contacts, device identifiers, browsing activity, or any history of who met whom. The app loads no third-party analytics or tracking scripts.
@@ -158,13 +161,14 @@ A floating tab bar switches between Now and You, with a separate Post button bes
 6. Sesh detail: description, where, time, seats left, and On my way (5, 10, or 15 minutes), or Add to calendar when upcoming.
 7. On the way: where, how to find the host, the host's first name, code entry, Can't find host, and Cancel seat.
 8. In sesh: time left, a reminder to put the phone away, and Leave. Nothing else.
-9. You: your seshes and seat, Appearance (Automatic, Light, Dark), How Sesh works, Sign out, End all my activity, and one line on what is never kept.
+9. You: your seshes and seat, the name others see (any single word, your Google first name until changed), Appearance (Automatic, Light, Dark), pilot feedback (shown only when it has somewhere to go), How Sesh works, Sign out, End all my activity, and one line on what is never kept.
 
 Design follows iOS 27: content on calm solid surfaces in inset grouped lists, and Liquid Glass only on the floating layer (tab bar, bar buttons, banners, alerts), with solid fallbacks when transparency is reduced or unsupported. Light and dark are composed separately. The badge never relies on colour alone; codes are always shown in large text. Every status pairs colour with a shape and words, every text pair meets 4.5:1 contrast, and every control is at least 44 by 44 points.
 
 ## Reliability and security
 
 - Sessions are HTTPS-only in production and end after 7 days.
+- Live updates reach only signed-in pages, and form posts that the browser marks as coming from another website are refused.
 - Development sign-in exists only in development builds; production refuses to start without a server secret.
 - An action that cannot finish explains why on the screen it came from. There are no dead-end error pages.
 - A page that lost its connection catches up on exactly what changed when it reconnects.

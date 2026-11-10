@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::{BlockedPerson, FirstName, Seat, SeatStatus, Sesh};
+use crate::domain::{FirstName, Seat, SeatStatus, Sesh};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, Theme, confirmed_action, escape_html, icon, render_page,
     time_tag,
@@ -21,8 +21,18 @@ pub struct YouView<'a> {
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
     pub held: Option<(&'a Sesh, &'a Seat)>,
-    /// People the viewer has blocked from joining their seshes.
-    pub blocked: &'a [BlockedPerson],
+    /// The feedback box, or `None` when this server has nowhere to send notes.
+    pub feedback: Option<FeedbackBox<'a>>,
+}
+
+/// The feedback box on the You tab.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct FeedbackBox<'a> {
+    /// A note shown again because it could not be sent.
+    pub draft: &'a str,
+    /// Why the last note could not be sent.
+    pub error: Option<&'a str>,
 }
 
 /// Renders the You tab.
@@ -56,12 +66,9 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
         d = checked(Theme::Dark),
     );
 
-    render_blocked(&mut html, view.blocked);
-
-    let _ = write!(
-        html,
-        r#"<section class="section" id="feedback"><h2 class="section-title">Early pilot feedback</h2><form class="stack" method="post" action="/you/feedback"><div class="list"><div class="field"><div class="field-head"><label class="field-label" for="feedback-message">Spot a bug or have an idea? Tell us</label><span class="counter" id="feedback-count"></span></div><input id="feedback-message" name="message" type="text" required maxlength="500" data-counter="feedback-count" aria-describedby="feedback-count" autocomplete="off"></div></div><button class="button button-glass" type="submit">Send feedback</button></form></section>"#
-    );
+    if let Some(feedback) = view.feedback {
+        render_feedback(&mut html, feedback);
+    }
 
     let end_all = confirmed_action(
         "/you/end-all",
@@ -141,6 +148,15 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
     }
     if let Some((sesh, seat)) = view.held {
         let (href, sub) = match seat.status {
+            // The 15-minute hold starts at check-in, so before that only the start matters.
+            SeatStatus::OnTheWay { .. } if sesh.is_scheduled() => (
+                format!("/sesh/{}/on-the-way", sesh.id),
+                format!(
+                    "Seat reserved, starts {} at {}",
+                    sesh.start_at.format_ist_day(now),
+                    time_tag(sesh.start_at)
+                ),
+            ),
             SeatStatus::OnTheWay {
                 hold_expires_at, ..
             } => (
@@ -162,20 +178,16 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
     html.push_str("</ul></section>");
 }
 
-fn render_blocked(html: &mut String, blocked: &[BlockedPerson]) {
-    if blocked.is_empty() {
-        return;
-    }
-    html.push_str(
-        r#"<section class="section"><h2 class="section-title">Blocked people</h2><ul class="list">"#,
+fn render_feedback(html: &mut String, feedback: FeedbackBox<'_>) {
+    let error = feedback.error.map_or_else(String::new, |msg| {
+        format!(
+            r#"<p class="form-error" role="alert">{}</p>"#,
+            escape_html(msg)
+        )
+    });
+    let _ = write!(
+        html,
+        r#"<section class="section" id="feedback"><h2 class="section-title">Early pilot feedback</h2><form class="stack" method="post" action="/you/feedback">{error}<div class="list"><div class="field"><div class="field-head"><label class="field-label" for="feedback-message">Spot a bug or have an idea? Tell us</label><span class="counter" id="feedback-count"></span></div><input id="feedback-message" name="message" type="text" required maxlength="500" value="{draft}" data-counter="feedback-count" aria-describedby="feedback-count" autocomplete="off"></div></div><button class="button button-glass" type="submit">Send feedback</button><p class="footnote">Notes go to the Sesh team without your name.</p></form></section>"#,
+        draft = escape_html(feedback.draft),
     );
-    for person in blocked {
-        let _ = write!(
-            html,
-            r#"<li class="row"><span class="row-text"><span class="row-title">{}</span><span class="row-sub">Cannot join seshes you host</span></span><form method="post" action="/you/unblock"><input type="hidden" name="user_id" value="{}"><button class="button button-glass button-small" type="submit">Unblock</button></form></li>"#,
-            escape_html(person.first_name.as_str()),
-            person.user_id.to_hex()
-        );
-    }
-    html.push_str("</ul></section>");
 }
