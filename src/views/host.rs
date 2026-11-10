@@ -122,8 +122,8 @@ fn render_badge(html: &mut String, view: &HostView<'_>) {
         let seats = sesh.seats_left().map_or_else(
             || String::from("Open to anyone"),
             |free| match free {
-                1 => String::from("1 seat free"),
-                n => format!("{n} seats free"),
+                1 => String::from("1 seat left"),
+                n => format!("{n} seats left"),
             },
         );
         (

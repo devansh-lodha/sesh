@@ -1592,3 +1592,19 @@ async fn signing_out_clears_the_name_and_photo_remembered_on_this_device() {
         }
     }
 }
+
+#[tokio::test]
+async fn post_form_says_the_seat_count_does_not_include_the_host() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+
+    // Act
+    let html = support::body_text(app.get("/post", Some(&user)).await).await;
+
+    // Assert
+    assert!(
+        html.contains("Seats for others") && html.contains("Not counting you"),
+        "a first-time poster can tell from the form alone that the host is not one of the seats"
+    );
+}

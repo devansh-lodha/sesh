@@ -67,6 +67,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S41 | Live updates are sent only to signed-in people. | http_flows::live_updates_are_refused_to_people_who_are_signed_out |
 | S42 | A form posted from another website is refused. | http_flows::forms_posted_from_other_websites_are_refused |
 | S43 | Signing out clears the display name and photo remembered on the device. | http_flows::signing_out_clears_the_name_and_photo_remembered_on_this_device |
+| S44 | The post form says the seat count is for others and does not include the host. | http_flows::post_form_says_the_seat_count_does_not_include_the_host |
 
 ## Measured by hand, not yet a statement
 
