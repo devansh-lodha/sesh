@@ -2,7 +2,8 @@
 
 use crate::domain::Sesh;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page, time_tag,
+    Chrome, HistoryRole, Live, Page, PageContext, confirmed_action, escape_html, history_marker,
+    render_page, time_tag,
 };
 
 /// Renders the timer screen shown once people have met.
@@ -33,10 +34,11 @@ pub fn render_in_sesh_screen(ctx: PageContext<'_>, sesh: &Sesh) -> String {
 <p class="timer-label">left, until {until}</p>
 <p class="timer-reminder">Put your phone away.</p>
 {leave}
-</section>"#,
+</section>{marker}"#,
         desc = escape_html(sesh.description.as_str()),
         end = sesh.end_at.as_secs(),
         until = time_tag(sesh.end_at),
+        marker = history_marker(sesh, HistoryRole::Attended),
     );
 
     render_page(

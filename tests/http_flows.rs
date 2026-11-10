@@ -1621,7 +1621,7 @@ fn history_marker(html: &str) -> Option<&str> {
 }
 
 #[tokio::test]
-async fn hosted_history_is_off_by_default_and_records_only_the_count_of_people_who_joined() {
+async fn past_seshes_are_off_by_default_and_record_hosted_and_attended_seshes_without_names() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let host = app.cookie("host@iitgn.ac.in", "Kabir");
@@ -1629,6 +1629,11 @@ async fn hosted_history_is_off_by_default_and_records_only_the_count_of_people_w
     let sesh_id = app.post_live_sesh(&host, "Compiler+study", 2).await;
     app.post(&format!("/sesh/{sesh_id}/join"), Some(&joiner), "eta=10")
         .await;
+    let on_the_way = support::body_text(
+        app.get(&format!("/sesh/{sesh_id}/on-the-way"), Some(&joiner))
+            .await,
+    )
+    .await;
     app.post(&format!("/sesh/{sesh_id}/seats/1/arrived"), Some(&host), "")
         .await;
 
@@ -1648,17 +1653,30 @@ async fn hosted_history_is_off_by_default_and_records_only_the_count_of_people_w
             && you.contains(r#"id="history-off" name="history" value="off" checked"#),
         "the list starts off, and stays hidden where the device cannot store it"
     );
-    let marker = history_marker(&host_page).expect("a live host page marks the sesh");
     assert!(
-        marker.contains("Compiler study") && marker.contains(r#"data-joined="1""#),
+        you.contains("data-history-clear-form") && you.contains("Delete all"),
+        "the whole list can be deleted in one step"
+    );
+    let hosted = history_marker(&host_page).expect("a live host page marks the sesh");
+    assert!(
+        hosted.contains(r#"data-role="hosted""#)
+            && hosted.contains("Compiler study")
+            && hosted.contains(r#"data-joined="1""#),
         "the host's page offers the sesh and how many people arrived"
     );
+    let attended = history_marker(&in_sesh).expect("the in-sesh screen marks the sesh");
     assert!(
-        !marker.contains("Kabir") && !marker.contains("Meera") && !marker.contains("AB 7"),
-        "the list never records names or places"
+        attended.contains(r#"data-role="attended""#) && !attended.contains("data-joined"),
+        "a guest who arrived can keep the sesh as attended, without a head count"
     );
+    for marker in [hosted, attended] {
+        assert!(
+            !marker.contains("Kabir") && !marker.contains("Meera") && !marker.contains("AB 7"),
+            "the list never records names or places"
+        );
+    }
     assert!(
-        history_marker(&in_sesh).is_none(),
-        "only hosts keep a list; guests' pages offer nothing to store"
+        history_marker(&on_the_way).is_none(),
+        "a guest's sesh is offered only once they have arrived"
     );
 }

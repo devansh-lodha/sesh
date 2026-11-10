@@ -68,7 +68,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S42 | A form posted from another website is refused. | http_flows::forms_posted_from_other_websites_are_refused |
 | S43 | Signing out clears the display name and photo remembered on the device. | http_flows::signing_out_clears_the_name_and_photo_remembered_on_this_device |
 | S44 | The post form says the seat count is for others and does not include the host. | http_flows::post_form_says_the_seat_count_does_not_include_the_host |
-| S45 | A host's list of past seshes is off by default, kept only on their own device, and holds only the description, times, and how many joined, with no names. | http_flows::hosted_history_is_off_by_default_and_records_only_the_count_of_people_who_joined |
+| S45 | The list of past seshes is off by default and kept only on the person's own device. It holds seshes they hosted (with how many joined) or attended, with no names or places, and can be deleted one entry at a time or all at once. | http_flows::past_seshes_are_off_by_default_and_record_hosted_and_attended_seshes_without_names |
 
 ## Measured by hand, not yet a statement
 

@@ -280,16 +280,32 @@ pub fn confirmed_action(action: &str, label: &str, question: &str, button_class:
     )
 }
 
-/// A hidden marker that lets the script add a live sesh to its host's history.
+/// How the viewer took part in a sesh, for the past-seshes list on their own device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HistoryRole {
+    /// They hosted it while it was live.
+    Hosted,
+    /// They held a seat and arrived.
+    Attended,
+}
+
+/// A hidden marker that lets the script add this sesh to the viewer's past seshes.
 ///
-/// The server keeps nothing: the script copies the marker into the host's own device
-/// storage, and only when they have turned history on. It holds the description, the
-/// times, and how many people have arrived, never anyone's name.
+/// The server keeps nothing: the script copies the marker into the viewer's own device
+/// storage, and only when they have turned the list on. It holds the description, the
+/// times, and for hosts how many people arrived, never a name or a place.
 #[must_use]
-pub fn hosted_history_marker(sesh: &Sesh) -> String {
-    let joined = sesh.seats.iter().filter(|seat| seat.is_arrived()).count();
+pub fn history_marker(sesh: &Sesh, role: HistoryRole) -> String {
+    let (role, joined) = match role {
+        HistoryRole::Hosted => {
+            let arrived = sesh.seats.iter().filter(|seat| seat.is_arrived()).count();
+            ("hosted", format!(r#" data-joined="{arrived}""#))
+        }
+        HistoryRole::Attended => ("attended", String::new()),
+    };
     format!(
-        r#"<div hidden data-history="{id}" data-what="{what}" data-start="{start}" data-end="{end}" data-joined="{joined}"></div>"#,
+        r#"<div hidden data-history="{id}" data-role="{role}" data-what="{what}" data-start="{start}" data-end="{end}"{joined}></div>"#,
         id = sesh.id,
         what = escape_html(sesh.description.as_str()),
         start = sesh.start_at.as_secs(),

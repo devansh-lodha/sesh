@@ -31,8 +31,8 @@
   // Quick end times round to the nearest quarter hour, as the server does.
   var QUICK_END_STEP_SECS = 900;
   var START_STEP_SECS = 300;
-  // A host's list of past seshes is opt-in and lives only in this device's storage; the
-  // server keeps none.
+  // The list of past seshes is opt-in and lives only in this device's storage; the server
+  // keeps none.
   var HISTORY_KEY = "sesh-history";
   var HISTORY_ON_KEY = "sesh-history-on";
   var HISTORY_MAX = 200;
@@ -415,29 +415,47 @@
     } catch (err) {}
   }
 
-  // Copies the live host page's sesh into history. The joined count keeps its highest
-  // value, so someone leaving early still counts as having joined.
+  // Copies the page's sesh into the list: a live host page as hosted, the in-sesh screen as
+  // attended. A host's joined count keeps its highest value, so someone leaving early still
+  // counts as having joined.
   function recordHistory() {
     var marker = document.querySelector("[data-history]");
     if (!marker || !historyOn()) return;
     var id = marker.getAttribute("data-history");
+    var role = marker.getAttribute("data-role") === "hosted" ? "hosted" : "attended";
     var joined = parseInt(marker.getAttribute("data-joined"), 10) || 0;
     var list = readHistory();
     var kept = [];
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
       if (!item || typeof item !== "object") continue;
-      if (item.id === id) joined = Math.max(joined, item.joined || 0);
+      if (item.id === id && (item.role || "hosted") === role) joined = Math.max(joined, item.joined || 0);
       else kept.push(item);
     }
-    kept.unshift({
+    var entry = {
       id: id,
+      role: role,
       what: marker.getAttribute("data-what") || "",
       start: parseInt(marker.getAttribute("data-start"), 10) || 0,
-      end: parseInt(marker.getAttribute("data-end"), 10) || 0,
-      joined: joined
-    });
+      end: parseInt(marker.getAttribute("data-end"), 10) || 0
+    };
+    if (role === "hosted") entry.joined = joined;
+    kept.unshift(entry);
     storageSet(HISTORY_KEY, JSON.stringify(kept.slice(0, HISTORY_MAX)));
+  }
+
+  function deleteHistoryEntry(key) {
+    var list = readHistory();
+    var kept = [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (item && typeof item === "object" && historyKey(item) !== key) kept.push(item);
+    }
+    storageSet(HISTORY_KEY, JSON.stringify(kept));
+  }
+
+  function historyKey(item) {
+    return (item.role || "hosted") + ":" + item.id;
   }
 
   function historyDay(secs) {
@@ -459,13 +477,15 @@
     if (radio) radio.checked = true;
     var list = section.querySelector("[data-history-list]");
     var empty = section.querySelector("[data-history-empty]");
-    var items = on ? readHistory() : [];
+    var items = on ? readHistory().filter(function (item) {
+      return item && typeof item === "object";
+    }) : [];
     items.sort(function (a, b) { return (b.start || 0) - (a.start || 0); });
     while (list.firstChild) list.removeChild(list.firstChild);
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       var li = document.createElement("li");
-      li.className = "row row-static";
+      li.className = "row";
       var text = document.createElement("span");
       text.className = "row-text";
       var title = document.createElement("span");
@@ -473,15 +493,28 @@
       title.textContent = String(item.what || "");
       var sub = document.createElement("span");
       sub.className = "row-sub";
-      var count = item.joined || 0;
-      sub.textContent = historyDay(item.start) + ", " + clockText(item.start) + " to " +
-        clockText(item.end) + ", " + (count === 0 ? "nobody joined" : count + " joined");
+      var when = historyDay(item.start) + ", " + clockText(item.start) + " to " + clockText(item.end);
+      if (item.role === "attended") {
+        sub.textContent = "Attended, " + when;
+      } else {
+        var count = item.joined || 0;
+        sub.textContent = "Hosted, " + when + ", " + (count === 0 ? "nobody joined" : count + " joined");
+      }
       text.appendChild(title);
       text.appendChild(sub);
       li.appendChild(text);
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "button button-plain button-small destructive";
+      remove.setAttribute("data-history-delete", historyKey(item));
+      remove.setAttribute("aria-label", "Delete " + String(item.what || "this sesh"));
+      remove.textContent = "Delete";
+      li.appendChild(remove);
       list.appendChild(li);
     }
     list.hidden = items.length === 0;
+    var clearForm = section.querySelector("[data-history-clear-form]");
+    if (clearForm) clearForm.hidden = items.length === 0;
     empty.hidden = !on || items.length > 0;
   }
 
@@ -668,6 +701,12 @@
       copyText(location.origin + (copyLink.getAttribute("data-copy-link") || "/"));
       return;
     }
+    var forget = target.closest("[data-history-delete]");
+    if (forget) {
+      deleteHistoryEntry(forget.getAttribute("data-history-delete"));
+      renderHistory();
+      return;
+    }
     var dismiss = target.closest("[data-dismiss]");
     if (dismiss) {
       var notice = dismiss.closest("[data-notice]");
@@ -680,6 +719,16 @@
     if (!(form instanceof HTMLFormElement) || form.getAttribute("method") === "dialog") return;
     if (form.hasAttribute("data-history-form")) {
       ev.preventDefault();
+      return;
+    }
+    if (form.hasAttribute("data-history-clear-form")) {
+      ev.preventDefault();
+      var clearButton = form.querySelector("button[data-confirm]");
+      var clearConfirmed = form.hasAttribute("data-confirmed");
+      form.removeAttribute("data-confirmed");
+      if (!clearConfirmed && clearButton && askToConfirm(form, clearButton)) return;
+      try { window.localStorage.removeItem(HISTORY_KEY); } catch (err) {}
+      renderHistory();
       return;
     }
     var startInputs = form.querySelectorAll("[data-start-input]");

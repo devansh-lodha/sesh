@@ -44,7 +44,7 @@ src/
     ├── detail.rs        # Screen 6: detail with a typed JoinState (Open, Full, Removed, HostingLive)
     ├── on_way.rs        # Screen 7: on the way, code entry, Can't find host, Cancel seat
     ├── in_sesh.rs       # Screen 8: timer only
-    ├── you.rs           # Screen 9: the You tab: your seshes, display name, appearance, device-only list of seshes you hosted, feedback, sign-out, end all
+    ├── you.rs           # Screen 9: the You tab: your seshes, display name, appearance, device-only list of past seshes, feedback, sign-out, end all
     ├── calendar.rs      # iCalendar export (RFC 5545 escaping and folding) with a 10-minute reminder
     └── offline.rs       # Page the service worker serves when the network is gone
 assets/
@@ -118,7 +118,7 @@ Every published change gets a version number and a scope (one sesh, or the whole
 
 ### Client
 
-`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, the opt-in list of seshes a person hosted, kept in `localStorage` (filled from a hidden marker on the live host page, cleared on turning it off, sign-out, and End all), quick end labels that follow a later start, banners that leave on their own, device 24-hour clock formatting, and the in-app browser hint on sign-in. Each newer API is feature-detected with a fallback (dialog, wake lock, `requestSubmit`, `submitter`, `replaceChildren`), and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid, static versions).
+`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, the opt-in list of past seshes, kept in `localStorage` (filled from a hidden marker on the live host page and the in-sesh screen, deletable per entry or all at once, cleared on turning it off, sign-out, and End all), quick end labels that follow a later start, banners that leave on their own, device 24-hour clock formatting, and the in-app browser hint on sign-in. Each newer API is feature-detected with a fallback (dialog, wake lock, `requestSubmit`, `submitter`, `replaceChildren`), and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid, static versions).
 
 ## 4. Performance and Optimization Strategy
 
