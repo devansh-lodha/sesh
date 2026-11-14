@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use crate::domain::{Ask, UserId};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page, sentence_case,
+    Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page,
 };
 
 /// Everything the ask screen shows.
@@ -36,7 +36,7 @@ pub fn render_ask_screen(view: &AskView<'_>) -> String {
 <li class="row row-static"><span class="row-label">Asked</span><span class="row-value">{asked}</span></li>
 </ul>"#,
         text = escape_html(ask.text.as_str()),
-        asked = sentence_case(&ask.asked_ago(view.ctx.now)),
+        asked = capitalized(&ask.asked_ago(view.ctx.now)),
     );
 
     let host_this = format!(
@@ -76,4 +76,14 @@ pub fn render_ask_screen(view: &AskView<'_>) -> String {
         view.ctx,
         &html,
     ))
+}
+
+/// Capitalizes the first letter, for a value that sits in a row rather than a sentence.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        let mut out: String = first.to_uppercase().collect();
+        out.push_str(chars.as_str());
+        out
+    })
 }

@@ -924,6 +924,14 @@ time {
   font-weight: 600;
 }
 
+/* A button that follows text in the same section gets room to breathe. */
+.section > .callout + .button,
+.section > .callout + form,
+.section > .footnote + .button,
+.section > .footnote + form {
+  margin-top: 16px;
+}
+
 .note {
   display: flex;
   align-items: flex-start;
@@ -1204,6 +1212,11 @@ input::-webkit-date-and-time-value {
 .segmented-links .segment[aria-current="page"] {
   background: var(--thumb);
   box-shadow: var(--shadow-thumb);
+}
+
+/* Links have no checked radio to slide to, so the chosen link carries its own thumb. */
+.segmented.segmented-links::before {
+  content: none;
 }
 
 .segment-input:focus-visible + .segment {

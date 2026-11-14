@@ -177,13 +177,12 @@ fn render_check_in(html: &mut String, sesh: &Sesh, now: Timestamp) {
             r#"<a class="button button-prominent button-large" href="/sesh/{id}/checkin">I'm here</a>"#
         );
     } else {
-        let opens = sesh.check_in_opens_at();
+        // The badge already says when check-in opens. This timer only refreshes the page at
+        // that moment, so I'm here appears without a reload.
         let _ = write!(
             html,
-            r#"<p class="footnote centered">You can check in from {} {}.<span data-until="{}" data-format="silent"></span></p>"#,
-            opens.format_ist_day(now),
-            time_tag(opens),
-            opens.as_secs()
+            r#"<span hidden data-until="{}" data-format="silent"></span>"#,
+            sesh.check_in_opens_at().as_secs()
         );
     }
 }

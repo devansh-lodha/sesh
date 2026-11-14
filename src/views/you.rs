@@ -79,7 +79,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     );
     let _ = write!(
         html,
-        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, and first names delete themselves when a sesh ends. Nothing about you is kept.</p></section>"#
+        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, asks, and maybes delete themselves when they end, names included. Nothing about you is kept.</p></section>"#
     );
 
     render_page(&Page::new(
