@@ -15,11 +15,12 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | Seat: holder, arrival time, status | Board | Until it is freed or the sesh ends | The host sees the holder's first name and arrival time |
 | Arrival code | Computed each minute from a server secret, never stored | Gone once the seat is confirmed or freed | The host's screen and the joiner who types it |
 | Wrong-code counts and the removed list | Board | Until the sesh ends | Nobody |
-| Maybe | Board, as the person's account ID on the sesh | 30 minutes, or until an upcoming sesh starts | The host sees only how many |
+| Maybe | Board, as the person's account ID on the sesh | 30 minutes after it is said, or 30 minutes after an upcoming sesh starts | The host sees only how many |
 | Ask: line, asker, people who would join | Board | Until it is hosted, removed, or 7 days old | Everyone sees the line and the count; nobody sees who |
 | Notice | Board, for its one recipient | Shown once, then deleted; unseen ones expire after an hour, except a hosted-ask notice, which stays until seen or the sesh ends | The recipient |
 | Feedback note | Sent to the team's sheet | Sesh keeps no copy; the sheet keeps the text until the team deletes it | The team |
-| Feedback count | Server memory, per account | One hour, to limit notes to five an hour | Nobody |
+| Feedback times | Server memory, per account: when each note was sent, never the note | One hour, to limit notes to five an hour | Nobody |
+| Refused calendar links | Server memory: a one-way fingerprint of a calendar link Google stopped accepting, with no account or name | One day, so the next page can clear that link | Nobody |
 | Daily totals: seshes, seats, arrivals, asks posted, asks hosted | A file on the server | Kept to evaluate the pilot | The team |
 | Saved board across a restart | A file on the server | Written when the server stops, deleted once the next start is listening, ignored if older than 15 minutes | Nobody |
 | Server logs | The server's system journal | Per the server's journal settings | Operators; logs never contain emails, names, tokens, or cookies |
@@ -34,7 +35,8 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | `sesh_pic` | The address of the person's Google photo, signed | 7 days | Cleared at sign-out; the photo is shown only to its owner |
 | `sesh_welcomed` | That How Sesh works was seen | 1 year | |
 | `sesh_theme` | Light or Dark | 1 year | Absent means a first visit, which starts dark |
-| `sesh_calendar` | The Google Calendar permission and the Sesh calendar's ID, signed | Until the switch is turned off or the person signs out | HttpOnly; useless without the server's Google client secret |
+| `sesh_gcal` | The Google Calendar permission and the Sesh calendar's ID, signed and tied to the person | 1 year, or until the switch is turned off or the person signs out | HttpOnly; useless without the server's Google client secret |
+| `sesh_gcal_sync` | When this device last synced the calendar | 2 minutes | Keeps page loads from syncing more than once every two minutes |
 
 ## Outside services
 

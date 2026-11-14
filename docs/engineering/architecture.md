@@ -1,6 +1,6 @@
 # Architecture
 
-How the code is built: one Rust binary that serves server-rendered pages, keeps the live board in memory, and touches disk only for anonymous daily totals and a short-lived save across restarts. This note describes the code as it stands once the work listed in [log.md](../log.md) lands; modules still being built are marked planned.
+How the code is built: one Rust binary that serves server-rendered pages, keeps the live board in memory, and touches disk only for anonymous daily totals and a short-lived save across restarts.
 
 ## Overview
 
@@ -18,7 +18,8 @@ Leaf modules are named after their main item (`foo.rs` with `foo/bar.rs`, enforc
 
 ```text
 src/
-├── main.rs                Bootstrap: config, tracing, restore totals and board, ticker, listener, shutdown that saves both
+├── main.rs                Bootstrap: config, tracing, restore totals and board, starting ids, listener
+├── server.rs              Serving until a stop, the ticker, a capped wait for open requests and background work, then saving totals and board
 ├── lib.rs                 Crate root re-exports for integration tests
 ├── config.rs              AppConfig from the environment: run mode, Google client, public URL, feedback URL and secret
 ├── error.rs               AppError and its single IntoResponse error page
@@ -27,7 +28,7 @@ src/
 │   ├── types.rs           Newtypes (Description, Place, FinderNote, SeatCapacity, ...), Timestamp with IST helpers, Notice, HMAC
 │   ├── code.rs            Per-seat 3-digit arrival codes
 │   ├── sesh.rs            Sesh, Seat, and maybe state; prompts; check-in window; overlap; code grace; per-person try limit
-│   ├── ask.rs             Ask state: the line, the asker, who would join, expiry (planned)
+│   ├── ask.rs             Ask state: the line, the asker, who would join, expiry
 │   └── board.rs           BoardState: every rule, timer, notice, and daily total; BoardMutation; BoardSnapshot
 ├── state.rs               AppState: RwLock<BoardState>, act and render, change versions and recent buffer, shutdown, file I/O
 ├── http.rs
@@ -35,7 +36,7 @@ src/
 │   ├── auth.rs            Signed cookies (session, sign-in flow, name, photo, calendar), AuthSession extractor, safe redirects
 │   ├── feedback.rs        Sends anonymous feedback to the team's sheet with a shared secret and a per-account limit
 │   ├── google.rs          OAuth code exchange and ID token checks for iitgn.ac.in
-│   ├── google_calendar.rs Calendar permission, the Sesh calendar, and entry sync (planned)
+│   ├── google_calendar.rs Calendar permission, the Sesh calendar, and entry sync
 │   ├── routes.rs          Router, security headers, cross-site post guard, thin handlers for every screen and action
 │   ├── sse.rs             Long-poll live updates for signed-in pages
 │   └── pwa.rs             Manifest, service worker, offline page, versioned assets
@@ -46,10 +47,10 @@ src/
     ├── auth.rs            Sign-in and How Sesh works
     ├── board.rs           The board: urgent item, live, upcoming, asks, search when busy
     ├── post.rs            Post sheet in Host and Ask modes, keeping values after an error
-    ├── ask.rs             Ask detail: line, would-join count, I'd join, Host this (planned)
+    ├── ask.rs             Ask detail: line, would-join count, I'd join, Host this
     ├── checkin.rs         Check-in, with the window's opening time
     ├── host.rs            Host badge with live codes, people on the way, the maybe count, and controls
-    ├── detail.rs          Sesh detail with a typed JoinState (Open, Full, Removed, HostingLive)
+    ├── detail.rs          Sesh detail with a typed JoinState (Open, Full, OpensAtCheckIn, Removed, HostingLive)
     ├── on_way.rs          On the way: code entry, Can't find host, Can't make it
     ├── in_sesh.rs         Time left and Leave, nothing else
     ├── you.rs             You: seshes, seat, asks, name, appearance, calendar switch, feedback, sign-out, end all
@@ -71,7 +72,7 @@ Input becomes a type that cannot be wrong: `Description` (1 to 100 characters), 
 
 ### Arrival codes
 
-Each seat on the way gets a code from 100 to 999, derived from `HMAC-SHA256(secret, sesh, seat, minute)`. Collisions inside a sesh are settled so that one person's arrival never shifts anyone else's code, and a seat's code never repeats the previous minute's. The previous minute's code is accepted for 10 seconds after each change. Each person gets 5 wrong tries per sesh, kept across leaving and rejoining; after that only the host's Arrived tap confirms.
+Each seat holds a slot, fixed when the seat is taken and distinct within its sesh. Its code, from 100 to 999, is the slot times a per-sesh multiplier that shares no factor with 900, plus a per-minute offset, all taken from `HMAC-SHA256` with the server secret. Distinct slots therefore never share a code, a code depends on nobody else's seat, so another person arriving or leaving never shifts it, and each minute's offset is chosen to differ from the previous minute's, so every code changes at every minute. The previous minute's code is accepted for 10 seconds after each change. Each person gets 5 wrong tries per sesh, kept across leaving and rejoining; after that only the host's Arrived tap confirms.
 
 ### The ticker
 
@@ -100,15 +101,15 @@ Notices are one-time messages (a title and a body) for one person. A page render
 
 Google's authorization-code flow with `hd=iitgn.ac.in`. The state, nonce, and return path ride in a signed, ten-minute cookie scoped to `/auth/google`. The ID token comes straight from Google's token endpoint over TLS, so its signature need not be checked (OIDC Core 3.1.3.7); issuer, audience, expiry, nonce, verified email, `hd`, and the email domain are all checked. The account ID is an HMAC of Google's stable subject, and the email is never stored.
 
-### Google Calendar sync (planned)
+### Google Calendar sync
 
 `src/http/google_calendar.rs` adds one opt-in flow and a sync step:
 
-- Turning the switch on starts an incremental authorization for one scope that covers only calendars Sesh creates, with offline access. The callback exchanges the code, creates a calendar named Sesh, and stores the refresh token and the calendar's ID in the signed, HttpOnly `sesh_calendar` cookie. The server keeps no copy; the token is useless without the client secret.
-- Posting, saving or taking a seat, checking in, changing a sesh, leaving, and ending each sync the acting person's entries at once. Other changes reach a person's calendar the next time they open Sesh on that device, through a throttled reconcile that compares the Sesh calendar's upcoming entries with the board.
+- Turning the switch on (`/auth/google/calendar`) starts an incremental authorization for one scope that covers only calendars Sesh creates, with offline access. It returns through the same `/auth/google/callback` as sign-in, with the signed flow cookie recording which trip it is, so Google's console needs no new address. The callback exchanges the code, finds a calendar named Sesh or creates one, and stores the refresh token and the calendar's ID in the signed, HttpOnly `sesh_gcal` cookie. The server keeps no copy; the token is useless without the client secret.
+- Posting, saving or taking a seat, checking in, changing a sesh, leaving, and ending each sync the acting person's entries at once. Other changes reach a person's calendar the next time they open Sesh on that device, through a reconcile that compares the Sesh calendar's upcoming entries with the board, at most every two minutes per device (tracked in the `sesh_gcal_sync` cookie).
 - Entry IDs are derived from the sesh and the account, so a sync never duplicates an entry. Entries carry the line, the place, the person's role, a link back, and a 10-minute reminder, and never anyone's name or "how to find" note. A cancelled sesh's entry is kept and retitled "Cancelled: ".
-- Google calls go through `ureq` on the blocking pool after the response is sent, so they never delay a page. A revoked permission clears the cookie and leaves a notice.
-- Turning the switch off or signing out revokes the token and clears the cookie.
+- Google calls run as tracked background work through `ureq` on the blocking pool, so they never delay a page or hold the board lock across a wait, and a stop gives work in flight up to five seconds. If Google stops accepting a link, the server remembers only a one-way fingerprint of it for a day, so the next page clears that cookie and leaves a notice.
+- Turning the switch off (`/you/calendar/off`) or signing out revokes the token and clears the cookie; the Sesh calendar stays in the person's account.
 
 ### Live updates
 
@@ -120,11 +121,11 @@ Every response carries a strict content security policy (scripts, styles, and fo
 
 ## Client
 
-`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, quick end labels that follow a later start, banners that leave on their own, the device's 24-hour clock preference, the in-app browser hint on sign-in, and on desktop the side-by-side board and detail. A failed fetch reloads the page instead of re-sending the form, so an action never applies twice. Each newer API is feature-detected with a fallback, and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid versions).
+`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, quick end labels that follow a later start, banners that leave on their own, the device's 24-hour clock preference, the in-app browser hint on sign-in, and on desktop the side-by-side board and detail. A post that fails in transit is never sent again, so an action never applies twice; the page says Sesh could not be reached, and live updates show the real state once the connection is back. Each newer API is feature-detected with a fallback, and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid versions).
 
 ## Restarts
 
-On SIGTERM the server stops accepting requests and saves the totals and the live board (seshes, seats, maybes, asks, notices, ID counters, live-update version) atomically before it waits on open requests, and it caps that wait, so a stalled upload cannot block the save. On start it binds its port first, so a start that cannot listen leaves the file for the next one. It then reads and immediately deletes the file, ignores it if older than 15 minutes, restores the board, and lets the next tick end whatever expired meanwhile. Pages left open keep their version numbers, and a page that has seen a later version than the server knows refreshes at once.
+On SIGTERM the server stops accepting requests, gives open requests five seconds to finish and drops any still open, gives background calendar syncs up to five more seconds, and then saves the totals and the live board (seshes, seats, maybes, asks, notices, ID counters, live-update version) atomically, so a stalled upload can never block the save. A start with no saved board seeds ids from the clock, so none from an earlier run is reused. On start it binds its port first, so a start that cannot listen leaves the file for the next one. It then reads and immediately deletes the file, ignores it if older than 15 minutes, restores the board, and lets the next tick end whatever expired meanwhile. Pages left open keep their version numbers, and a page that has seen a later version than the server knows refreshes at once.
 
 ## Performance
 

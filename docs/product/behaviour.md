@@ -59,7 +59,7 @@ Someone unsure whether they can come can tap Maybe instead of taking a seat.
 
 - A maybe holds no seat, so seats stay with people who are sure.
 - Only the host sees how many maybes a sesh has, never who said them.
-- A maybe ends 30 minutes after it was said, or when an upcoming sesh starts. Taking a seat replaces it, and Not anymore withdraws it.
+- A maybe ends 30 minutes after it was said, or 30 minutes after an upcoming sesh starts. Taking a seat replaces it, and Not anymore withdraws it.
 - A person can have up to 3 maybes at once, never on their own sesh, a full one, or one they were removed from.
 - People who said maybe are told if the sesh is cancelled or ends early, and hear nothing else.
 

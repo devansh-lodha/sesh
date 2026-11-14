@@ -43,7 +43,7 @@ bash /srv/sesh/releases/<release>/activate.sh <release>
 
 - The OAuth client belongs to a Google Cloud project whose consent screen is Internal to IITGN's Google organization. Any `iitgn.ac.in` account can sign in, and approve calendar access, without a Google app review.
 - The sign-in redirect address is `https://seshx.app/auth/google/callback`.
-- Calendar sync needs the Google Calendar API enabled on the same project and the calendar flow's redirect address registered on the client.
+- Calendar sync needs the Google Calendar API enabled on the same project. It returns through the same sign-in redirect address, so the client needs no new address.
 - IITGN's Google admin can restrict which apps reach calendars. Test calendar sync on a real account before relying on it.
 
 ## Feedback sheet

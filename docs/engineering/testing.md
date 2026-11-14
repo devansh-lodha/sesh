@@ -8,19 +8,20 @@ Every row of SPEC.md is one checkable promise with a fixed ID (S1, S2, ...) and 
 
 ## Layers
 
-On 14 Nov 2026 the suite held 92 tests, all passing.
+On 15 Nov 2026 the suite held 124 tests, all passing.
 
 | Layer | Where | What it proves |
 | --- | --- | --- |
-| Rules and timers | `tests/domain_lifecycle.rs` (35) | Every rule, limit, and timer, with synthetic timestamps and no sleeping |
+| Rules and timers | `tests/domain_lifecycle.rs` (46) | Every rule, limit, and timer, with synthetic timestamps and no sleeping: seats, maybes, asks, codes, notices, and the half-seat rule |
 | Concurrency | `tests/concurrency.rs` (1) | Two people can never both get the last seat |
-| HTTP flows | `tests/http_flows.rs` (34) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
+| HTTP flows | `tests/http_flows.rs` (42) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, feedback, asks, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
+| Calendar sync | `tests/calendar_sync.rs` (8) | Connecting, entry content, leaving, cancelling, switching off, the two-minute limit, a refused link, and declined access, against a local stand-in for Google's token, revoke, and Calendar endpoints |
 | Invariants | `tests/invariants.rs` (1) | 64 seeded runs of 400 random actions by six people. After every step: nobody holds two seats, no sesh overfills, no host overlaps or sits in their own sesh, removed people stay out, nothing outlives its end, and no notice dangles. Each run also survives a save and restore unchanged |
-| Restarts | `tests/restart.rs` (4) | The saved board comes back, is deleted once read, is ignored when stale, and survives a start that cannot listen |
+| Restarts | `tests/restart.rs` (6) | The saved board comes back, is deleted once read, is ignored when stale, survives a start that cannot listen, is saved even while an upload is stalled, and ids never repeat after a start with no saved board |
 | Totals | `tests/totals_persistence.rs` (2) | Atomic saves, and an unreadable file set aside rather than overwritten |
-| Units | `src/http/auth.rs` (6), `src/http/google.rs` (7), `src/views/calendar.rs` (2) | Cookies, ID token claims, look-alike domains, base64url, iCalendar escaping and folding |
+| Units | `src/http/auth.rs`, `src/http/google.rs`, `src/http/google_calendar.rs`, `src/views/calendar.rs` (18) | Cookies, ID token claims, look-alike domains, base64url, calendar links and entry ids, iCalendar escaping and folding |
 
-New features add their tests to the matching layer. Calendar sync will run against a local stand-in for Google's calendar endpoints, the way sign-in already does.
+New features add their tests to the matching layer.
 
 ## How tests are written
 
