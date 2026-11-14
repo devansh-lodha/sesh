@@ -4,14 +4,13 @@ People outside our group who used the live app at https://seshx.app for its real
 
 | # | Who (first name or role) | When | What they did | What confused them |
 | --- | --- | --- | --- | --- |
-| 1 | Prof. Neeldhara (course instructor) | 10 Nov 2026 | Reviewed the live app and opened the new sesh form to post one | Whether the number of seats counts the host or only other people ([#18](https://github.com/devansh-lodha/cs437-saab-hack/issues/18)) |
-| 2 | | | | |
-| 3 | | | | |
-| 4 | | | | |
-| 5 | | | | |
+| 1 | Prof. Neeldhara (course instructor) | 10 Nov 2026 | Reviewed the live app and opened the new sesh form to post one | Whether the number of seats counts the host or only other people ([#18](https://github.com/devansh-lodha/cs437-saab-hack/issues/18)); she could not try joining, because the board was empty ([#20](https://github.com/devansh-lodha/cs437-saab-hack/issues/20)) |
+
+More sessions are planned for 16 November. Each one adds a row here.
 
 ## What we changed
 
 The confusion we fixed, the users who ran into it, and the pull request that fixed it.
 
-- Seat count (Prof. Neeldhara, #18): the post form now says "Seats for others" with the help line "Not counting you", and the host badge and sesh page say "left" to match the board. [PR #22](https://github.com/devansh-lodha/cs437-saab-hack/pull/22), statement S44.
+- Seat count (Prof. Neeldhara, #18): the post form now says Room for, with "Not counting you" under it, and every count reads "Room for N" so it means the same thing everywhere. [PR #22](https://github.com/devansh-lodha/cs437-saab-hack/pull/22), statement S44.
+- Trying a join (Prof. Neeldhara, #20): an empty board now says how to see joining. [PR #25](https://github.com/devansh-lodha/cs437-saab-hack/pull/25), statement S46.
