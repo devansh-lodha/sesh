@@ -302,21 +302,10 @@ impl Sesh {
         now.as_secs() >= self.check_in_opens_at().as_secs() && now.as_secs() <= latest
     }
 
-    /// Checks whether all whitespace-separated query words appear in the description (case-insensitive).
+    /// Checks whether every word of `query` appears in the description, ignoring case.
     #[must_use]
     pub fn matches_search(&self, query: &str) -> bool {
-        let trimmed = query.trim();
-        if trimmed.is_empty() {
-            return true;
-        }
-        let desc_lower = self.description.as_str().to_lowercase();
-        for token in trimmed.split_whitespace() {
-            let needle = token.to_lowercase();
-            if !desc_lower.contains(&needle) {
-                return false;
-            }
-        }
-        true
+        self.description.matches_search(query)
     }
 
     /// Computes the current minute's 3-digit [`ArrivalCode`] for each `OnTheWay` seat. No two

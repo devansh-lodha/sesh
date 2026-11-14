@@ -1914,3 +1914,53 @@ async fn seat_count_is_a_number_from_1_to_20_set_with_a_stepper() {
         "a cleared count is refused rather than quietly posting a default"
     );
 }
+
+#[tokio::test]
+async fn asking_puts_one_line_on_the_board_that_anyone_can_host() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let asker = app.cookie("riya@iitgn.ac.in", "Riya");
+    let viewer = app.cookie("arjun@iitgn.ac.in", "Arjun");
+    let ask_sheet = support::body_text(app.get("/post?mode=ask", Some(&asker)).await).await;
+
+    // Act
+    let posted_ask = app
+        .post("/asks", Some(&asker), "text=Laser+cutter+basics")
+        .await;
+    let ask_path = support::location(&posted_ask);
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let joined = app
+        .post(&format!("{ask_path}/join"), Some(&viewer), "")
+        .await;
+    let ask_page = support::body_text(app.get(&ask_path, Some(&viewer)).await).await;
+    let ask_id = ask_path.trim_start_matches("/asks/").to_owned();
+    let host_sheet =
+        support::body_text(app.get(&format!("/post?ask={ask_id}"), Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        ask_sheet.contains(r#"action="/asks""#)
+            && ask_sheet.contains(r#"aria-current="page">Ask</a>"#),
+        "the post sheet has an Ask mode with one line to fill in"
+    );
+    assert!(ask_path.starts_with("/asks/"), "asking opens the new ask");
+    assert!(
+        board.contains("Asked for") && board.contains("Laser cutter basics"),
+        "the board lists asks below the seshes"
+    );
+    assert!(!board.contains("Riya"), "an ask never shows who asked");
+    assert_eq!(
+        support::location(&joined),
+        ask_path,
+        "I'd join returns to the ask"
+    );
+    assert!(
+        ask_page.contains("2 people") && ask_page.contains("Not anymore"),
+        "the ask counts the asker and the new joiner, and offers to take it back"
+    );
+    assert!(
+        host_sheet.contains(r#"value="Laser cutter basics""#)
+            && host_sheet.contains(&format!(r#"name="from_ask" value="{ask_id}""#)),
+        "Host this opens the post form with the line filled in"
+    );
+}

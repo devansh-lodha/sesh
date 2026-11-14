@@ -58,6 +58,30 @@ impl fmt::Display for SeshId {
     }
 }
 
+/// Unique identifier for an open ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct AskId(u64);
+
+impl AskId {
+    /// Creates an ask identifier from a raw numeric counter.
+    #[must_use]
+    pub const fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Returns the underlying numeric identifier.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for AskId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// Unique identifier for an active seat hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SeatId(u64);
@@ -211,6 +235,16 @@ impl Description {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Returns `true` if every whitespace-separated word of `query` appears in the line,
+    /// ignoring case. An empty query matches everything.
+    #[must_use]
+    pub fn matches_search(&self, query: &str) -> bool {
+        let line = self.0.to_lowercase();
+        query
+            .split_whitespace()
+            .all(|word| line.contains(&word.to_lowercase()))
     }
 }
 
@@ -602,6 +636,13 @@ impl Timestamp {
         }
     }
 
+    /// Returns how many IST calendar days lie between this time and `later`: 0 on the same
+    /// day, 1 for the day before, and 0 if `later` is earlier.
+    #[must_use]
+    pub const fn ist_days_until(self, later: Self) -> u64 {
+        later.ist_day_index().saturating_sub(self.ist_day_index())
+    }
+
     /// Days since the Unix epoch on the IST calendar.
     const fn ist_day_index(self) -> u64 {
         self.0.saturating_add(IST_OFFSET_SECS).wrapping_div(86_400)
@@ -709,9 +750,15 @@ pub struct DailyTotals {
     pub seats: u64,
     /// Total confirmed arrivals on this day.
     pub arrivals: u64,
+    /// Total asks posted on this day.
+    #[serde(default)]
+    pub asks_posted: u64,
+    /// Total asks someone hosted on this day.
+    #[serde(default)]
+    pub asks_hosted: u64,
 }
 
-/// One-time message for a participant about their own sesh, seat, or Notify me request.
+/// One-time message for a participant about their own sesh, seat, or ask.
 ///
 /// Notices are deleted as soon as they are shown, expire after [`NOTICE_TTL_SECS`], never
 /// name other people, and are purged when the sesh they link to ends.
@@ -726,6 +773,10 @@ pub struct Notice {
     pub body: String,
     /// Sesh the notice links to, while that sesh still exists.
     pub sesh_id: Option<SeshId>,
+    /// Kept until this time instead of the usual hour, for news about a sesh that may not
+    /// start for days. Still deleted the moment that sesh ends.
+    #[serde(default)]
+    pub until: Option<Timestamp>,
 }
 
 /// Lifetime of an unseen notice before it is deleted (1 hour).

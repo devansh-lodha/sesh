@@ -44,8 +44,10 @@ pub struct PostFormValues {
     pub until: String,
     /// Custom end as `HH:MM` in IST, used when `until` is `other`.
     pub end_time: String,
-    /// `1` to `20`, or `open`.
+    /// `1` to `20`, as typed.
     pub seats: String,
+    /// The ask this sesh answers, when posted from Host this; empty otherwise.
+    pub from_ask: String,
 }
 
 impl PostFormValues {
@@ -67,6 +69,7 @@ impl PostFormValues {
                 .round_to_minutes(ROUND_TO_MINS)
                 .format_ist_time_input(),
             seats: String::from("3"),
+            from_ask: String::new(),
         }
     }
 }
@@ -109,8 +112,14 @@ pub fn render_post_screen(
         checked(values.until == "other")
     );
 
+    let mode_switch = if values.from_ask.is_empty() {
+        mode_switch(Mode::Host)
+    } else {
+        String::new()
+    };
     let body = format!(
-        r#"<form class="form" method="post" action="/post" id="post-form">
+        r#"{mode_switch}<form class="form" method="post" action="/post" id="post-form">
+<input type="hidden" name="from_ask" value="{from_ask}">
 {error_html}
 <div class="list">
 <div class="field"><div class="field-head"><label class="field-label" for="description">What are you up to?</label><span class="counter" id="description-count"></span></div><input id="description" name="description" required maxlength="100" value="{description}" data-counter="description-count" aria-describedby="description-hint description-count" autocomplete="off" enterkeyhint="next"><span class="field-hint" id="description-hint">Something you're doing, or something you want to learn.</span></div>
@@ -142,6 +151,7 @@ pub fn render_post_screen(
         min = ctx.now.format_ist_datetime_local(),
         max = ctx.now.plus_mins(7 * 24 * 60).format_ist_datetime_local(),
         end_time = escape_html(&values.end_time),
+        from_ask = escape_html(&values.from_ask),
         // A custom end the person chose must survive the form coming back with an error;
         // the script only fills in a default end while this marker is absent.
         end_edited = if values.until == "other" {
@@ -154,6 +164,67 @@ pub fn render_post_screen(
     render_page(
         &Page::new(
             "New sesh",
+            Chrome::Sheet { cancel_href: "/" },
+            Live::Off,
+            ctx,
+            &body,
+        )
+        .with_main_class("main-sheet"),
+    )
+}
+
+/// Which of the two post sheets is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Host a sesh: what, where, when, and room.
+    Host,
+    /// Ask for a sesh: one line, no time or place.
+    Ask,
+}
+
+/// The Host and Ask switch at the top of the post sheet. Plain links, so it works without
+/// scripts.
+fn mode_switch(current: Mode) -> String {
+    let link = |mode: Mode, href: &str, label: &str| {
+        let current_attr = if mode == current {
+            r#" aria-current="page""#
+        } else {
+            ""
+        };
+        format!(r#"<a class="segment" href="{href}"{current_attr}>{label}</a>"#)
+    };
+    format!(
+        r#"<nav class="segmented segmented-links" aria-label="Post or ask">{}{}</nav>"#,
+        link(Mode::Host, "/post", "Host"),
+        link(Mode::Ask, "/post?mode=ask", "Ask")
+    )
+}
+
+/// Renders the Ask sheet: one line saying what the person would like a sesh on, with
+/// `text` kept and an optional error above it.
+#[must_use]
+pub fn render_ask_form(ctx: PageContext<'_>, text: &str, error: Option<&str>) -> String {
+    let error_html = error.map_or_else(String::new, |msg| {
+        format!(
+            r#"<p class="form-error" role="alert">{}</p>"#,
+            escape_html(&sentence_case(msg))
+        )
+    });
+    let body = format!(
+        r#"{switch}<form class="form" method="post" action="/asks" id="ask-form">
+{error_html}
+<div class="list">
+<div class="field"><div class="field-head"><label class="field-label" for="text">What would you like a sesh on?</label><span class="counter" id="text-count"></span></div><input id="text" name="text" required maxlength="100" value="{text}" data-counter="text-count" aria-describedby="text-hint text-count" autocomplete="off" enterkeyhint="done"><span class="field-hint" id="text-hint">Anyone who knows it can host. Your name is never shown.</span></div>
+</div>
+<p class="footnote">Follow your course's collaboration rules and any lab rules.</p>
+<div class="sheet-actions"><button class="button button-prominent button-large" type="submit">Ask</button></div>
+</form>"#,
+        switch = mode_switch(Mode::Ask),
+        text = escape_html(text),
+    );
+    render_page(
+        &Page::new(
+            "New ask",
             Chrome::Sheet { cancel_href: "/" },
             Live::Off,
             ctx,

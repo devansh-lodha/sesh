@@ -18,14 +18,15 @@ use tower_http::trace::TraceLayer;
 
 use crate::config::RunMode;
 use crate::domain::{
-    ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
-    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    ArrivalCode, AskId, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote,
+    FirstName, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
 use crate::http::{auth, feedback, google, pwa, sse};
 use crate::state::AppState;
 use crate::views;
+use crate::views::ask::AskView;
 use crate::views::auth::SignInOptions;
 use crate::views::board::BoardView;
 use crate::views::calendar::CalendarAudience;
@@ -80,6 +81,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
         .route("/post", get(get_post_form).post(post_create_sesh))
+        .route("/asks", post(post_ask))
+        .route("/asks/{id}", get(get_ask))
+        .route("/asks/{id}/join", post(post_ask_join))
+        .route("/asks/{id}/remove", post(post_ask_remove))
         .route("/sesh/{id}", get(get_sesh_detail))
         .route("/sesh/{id}/calendar.ics", get(get_calendar))
         .route(
@@ -157,6 +162,21 @@ struct SearchQuery {
     q: String,
 }
 
+/// Which post sheet to open: `mode=ask` for Ask, or `ask=<id>` to host that ask.
+#[derive(Debug, Deserialize)]
+struct PostQuery {
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    ask: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AskForm {
+    #[serde(default)]
+    text: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct NextQuery {
     #[serde(default)]
@@ -227,6 +247,8 @@ struct PostSeshForm {
     end_time: String,
     #[serde(default)]
     seats: String,
+    #[serde(default)]
+    from_ask: String,
 }
 
 impl PostSeshForm {
@@ -256,6 +278,7 @@ impl PostSeshForm {
             // A cleared box stays empty, so the form says what is missing instead of
             // quietly posting the default.
             seats: self.seats.trim().to_owned(),
+            from_ask: self.from_ask.trim().to_owned(),
         }
     }
 }
@@ -689,6 +712,7 @@ async fn get_board(
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             let (live, upcoming) = board.list_board(&query.q);
+            let asks = board.list_asks(&query.q);
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
             views::board::render_board_screen(&BoardView {
@@ -699,6 +723,7 @@ async fn get_board(
                 query: &query.q,
                 live: &live,
                 upcoming: &upcoming,
+                asks: &asks,
                 hosted: &hosted,
                 held,
                 feedback: state.config().feedback_url.is_some(),
@@ -863,6 +888,7 @@ async fn get_post_form(
     State(state): State<AppState>,
     session: AuthSession,
     headers: HeaderMap,
+    Query(query): Query<PostQuery>,
 ) -> Result<Html<String>, AppError> {
     let now = Timestamp::now();
     let version = state.version();
@@ -870,16 +896,148 @@ async fn get_post_form(
     let html = state
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
-            views::post::render_post_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
-                &PostFormValues::defaults(now),
-                None,
-            )
+            let ctx = PageContext::new(now, version, &notices)
+                .with_theme(theme)
+                .with_avatar(session.picture.as_deref());
+            if query.mode == "ask" {
+                return views::post::render_ask_form(ctx, "", None);
+            }
+            let mut values = PostFormValues::defaults(now);
+            if let Some(ask) = query.ask.and_then(|id| board.get_ask(AskId::new(id))) {
+                ask.text.as_str().clone_into(&mut values.description);
+                values.from_ask = ask.id.to_string();
+            }
+            views::post::render_post_screen(ctx, &values, None)
         })
         .await?;
     Ok(Html(html))
+}
+
+async fn post_ask(
+    State(state): State<AppState>,
+    session: AuthSession,
+    headers: HeaderMap,
+    Form(form): Form<AskForm>,
+) -> Result<Response, AppError> {
+    let now = Timestamp::now();
+    let outcome = if form.text.trim().is_empty() {
+        Err(AppError::Validation(String::from(
+            "say what you'd like a sesh on",
+        )))
+    } else {
+        match Description::try_new(&form.text) {
+            Ok(text) => {
+                state
+                    .act(now, |board| board.post_ask(session.user_id, text, now))
+                    .await
+            }
+            Err(err) => Err(err),
+        }
+    };
+    let err = match outcome {
+        Ok(ask_id) => return Ok(Redirect::to(&format!("/asks/{ask_id}")).into_response()),
+        Err(AppError::Internal(msg)) => return Err(AppError::Internal(msg)),
+        Err(err) => err,
+    };
+
+    // Show the sheet again with the line kept and the reason above it.
+    let version = state.version();
+    let status = err.status_code();
+    let message = err.to_string();
+    let theme = theme_of(&headers);
+    let html = state
+        .render(now, |board| {
+            let notices = board.take_notices(session.user_id);
+            views::post::render_ask_form(
+                PageContext::new(now, version, &notices)
+                    .with_theme(theme)
+                    .with_avatar(session.picture.as_deref()),
+                &form.text,
+                Some(&message),
+            )
+        })
+        .await?;
+    Ok((status, Html(html)).into_response())
+}
+
+async fn get_ask(
+    State(state): State<AppState>,
+    session: AuthSession,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let version = state.version();
+    let theme = theme_of(&headers);
+    let page = state
+        .render(now, |board| {
+            let notices = board.take_notices(session.user_id);
+            board.get_ask(ask_id).map(|ask| {
+                views::ask::render_ask_screen(&AskView {
+                    ctx: PageContext::new(now, version, &notices)
+                        .with_theme(theme)
+                        .with_avatar(session.picture.as_deref()),
+                    ask,
+                    viewer: session.user_id,
+                })
+            })
+        })
+        .await?;
+    page.map_or_else(
+        || {
+            let gone = AppError::NotFound(String::from("this ask is no longer open"));
+            explain_failure(&state, &session, now, "Couldn't open the ask", gone, "/")
+        },
+        |html| Ok(Html(html).into_response()),
+    )
+}
+
+async fn post_ask_join(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .toggle_would_join(ask_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    let back = format!("/asks/{ask_id}");
+    match outcome {
+        Ok(()) => Ok(Redirect::to(&back).into_response()),
+        Err(err) => explain_failure(&state, &session, now, "Couldn't update the ask", err, &back),
+    }
+}
+
+async fn post_ask_remove(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .remove_ask(ask_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    match outcome {
+        Ok(()) => {
+            state.flash(session.user_id, now, "Ask removed", "It's off the board.");
+            Ok(Redirect::to("/").into_response())
+        }
+        Err(err) => {
+            let back = format!("/asks/{ask_id}");
+            explain_failure(&state, &session, now, "Couldn't remove the ask", err, &back)
+        }
+    }
 }
 
 /// Turns the post form into a validated input. Quick end choices round to the nearest
@@ -921,7 +1079,7 @@ fn parse_post(
         }
         views::post::quick_end(effective_start, minutes)
     };
-    Ok(PostSeshInput::new(
+    let input = PostSeshInput::new(
         session.user_id,
         session.first_name.clone(),
         description,
@@ -930,7 +1088,12 @@ fn parse_post(
         start_at,
         end_at,
         capacity,
-    ))
+    );
+    // An ask that was hosted or removed meanwhile just leaves this an ordinary sesh.
+    Ok(match values.from_ask.parse::<u64>() {
+        Ok(ask) => input.answering(AskId::new(ask)),
+        Err(_) => input,
+    })
 }
 
 async fn post_create_sesh(

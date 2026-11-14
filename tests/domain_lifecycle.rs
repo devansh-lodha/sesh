@@ -1,5 +1,7 @@
 //! Deterministic domain tests covering sesh, seat, timer, code, and notice rules.
 
+use cs437_saab_hack::domain::ask::ASK_TTL_SECS;
+use cs437_saab_hack::domain::board::MAX_ASKS_PER_PERSON;
 use cs437_saab_hack::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
 use cs437_saab_hack::domain::{
     BoardMutation, BoardState, Description, HostPrompt, Place, Sesh, SeshId, Timestamp,
@@ -45,17 +47,27 @@ mod support {
         seats: u8,
         now: Timestamp,
     ) -> Result<SeshId, AppError> {
-        let input = PostSeshInput::new(
+        let input = post_input(host, start_at, end_at, seats);
+        board.post_sesh(input, now).map(|(id, _)| id)
+    }
+
+    /// The input [`post`] sends, for tests that adjust it before posting.
+    pub(crate) fn post_input(
+        host: &Person,
+        start_at: Option<Timestamp>,
+        end_at: Timestamp,
+        seats: u8,
+    ) -> PostSeshInput {
+        PostSeshInput::new(
             host.id,
             host.name.clone(),
-            Description::try_new("Working through CS437 problem set 3")?,
-            Place::try_new("Library, 2nd floor")?,
-            FinderNote::parse_optional(Some("window table"))?,
+            Description::try_new("Working through problem set 3").expect("valid description"),
+            Place::try_new("Library, 2nd floor").expect("valid place"),
+            FinderNote::parse_optional(Some("window table")).expect("valid note"),
             start_at,
             end_at,
-            SeatCapacity::try_new(seats)?,
-        );
-        board.post_sesh(input, now).map(|(id, _)| id)
+            SeatCapacity::try_new(seats).expect("valid seats"),
+        )
     }
 
     pub(crate) fn join(
@@ -1689,5 +1701,180 @@ fn maybes_hear_only_about_cancelling_or_ending_early() {
     assert!(
         board.notices_for(on_short.id).is_empty(),
         "a sesh ending on time sends maybes nothing"
+    );
+}
+
+#[test]
+fn an_ask_shows_how_many_would_join_and_never_who() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let keen = support::person("Arjun");
+    let undecided = support::person("Leela");
+    let text = Description::try_new("Laser cutter basics").expect("valid line");
+    let (ask_id, _) = board.post_ask(asker.id, text, now).expect("ask succeeds");
+
+    // Act
+    board
+        .toggle_would_join(ask_id, keen.id, now)
+        .expect("joining an open ask works");
+    board
+        .toggle_would_join(ask_id, undecided.id, now)
+        .expect("joining an open ask works");
+    board
+        .toggle_would_join(ask_id, undecided.id, now)
+        .expect("taking it back works");
+    let asker_tap = board.toggle_would_join(ask_id, asker.id, now);
+    let ask = board.get_ask(ask_id).expect("the ask is open");
+
+    // Assert
+    assert_eq!(
+        ask.would_join(),
+        2,
+        "the asker counts, plus everyone who tapped I'd join and did not take it back"
+    );
+    assert!(
+        asker_tap.is_ok_and(|mutation| mutation == BoardMutation::default()),
+        "the asker always counts, so their tap changes nothing"
+    );
+    let saved = serde_json::to_string(ask).expect("asks serialize");
+    assert!(
+        !saved.contains("Riya") && !saved.contains("Arjun"),
+        "an ask holds no names, only opaque ids"
+    );
+}
+
+#[test]
+fn hosting_an_ask_tells_everyone_who_wanted_it_and_takes_it_off_the_board() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let joiner = support::person("Arjun");
+    let host = support::person("Meera");
+    let text = Description::try_new("Laser cutter basics").expect("valid line");
+    let (ask_id, _) = board.post_ask(asker.id, text, now).expect("ask succeeds");
+    board
+        .toggle_would_join(ask_id, joiner.id, now)
+        .expect("joining works");
+    board
+        .toggle_would_join(ask_id, host.id, now)
+        .expect("joining works");
+    let start_at = now.plus_mins(3 * 24 * 60);
+    let input =
+        support::post_input(&host, Some(start_at), start_at.plus_mins(60), 4).answering(ask_id);
+
+    // Act
+    let (sesh_id, _) = board
+        .post_sesh(input, now)
+        .expect("hosting the ask succeeds");
+    let after_two_hours = now.plus_mins(120);
+    let _ = board.tick(after_two_hours);
+    let asker_notices = board.notices_for(asker.id).to_vec();
+    let joiner_notices = board.notices_for(joiner.id).to_vec();
+    let host_notices = board.notices_for(host.id).to_vec();
+    let _ = board.tick(start_at.plus_mins(61));
+
+    // Assert
+    assert!(
+        board.get_ask(ask_id).is_none(),
+        "a hosted ask leaves the board"
+    );
+    assert!(
+        asker_notices.iter().any(|n| n.sesh_id == Some(sesh_id))
+            && joiner_notices.iter().any(|n| n.sesh_id == Some(sesh_id)),
+        "the asker and everyone who would join are told, with a link to the sesh"
+    );
+    assert!(
+        host_notices.is_empty(),
+        "the new host is not told about their own sesh"
+    );
+    assert!(
+        asker_notices
+            .iter()
+            .all(|n| !n.body.contains("Meera") && !n.title.contains("Meera")),
+        "the notice never names the host"
+    );
+    assert!(
+        board.notices_for(asker.id).is_empty(),
+        "the notice outlasts the usual hour for a sesh days away, then goes when the sesh ends"
+    );
+    let totals = board
+        .daily_totals()
+        .get(&now.format_ist_date())
+        .copied()
+        .unwrap_or_default();
+    assert_eq!(
+        (totals.asks_posted, totals.asks_hosted),
+        (1, 1),
+        "daily totals count asks posted and hosted, with nothing about who"
+    );
+}
+
+#[test]
+fn asks_are_limited_per_person_and_leave_the_board_after_a_week() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let other = support::person("Arjun");
+    let lines = ["Laser cutter", "Soldering", "Sourdough", "Chess openings"];
+    let mut results = Vec::new();
+
+    // Act
+    for line in lines {
+        let text = Description::try_new(line).expect("valid line");
+        results.push(board.post_ask(asker.id, text, now).is_ok());
+    }
+    let other_text = Description::try_new("Juggling").expect("valid line");
+    let (other_id, _) = board
+        .post_ask(other.id, other_text, now)
+        .expect("someone else can still ask");
+    let just_before = board.list_asks("").len();
+    let _ = board.tick(now.plus_secs(ASK_TTL_SECS));
+    let after_a_week = board.list_asks("").len();
+    let gone = board.get_ask(other_id).is_none();
+
+    // Assert
+    let mut expected = vec![true; MAX_ASKS_PER_PERSON];
+    expected.push(false);
+    assert_eq!(
+        results, expected,
+        "a person can have up to three asks open at once"
+    );
+    assert_eq!(just_before, 4, "every open ask is on the board");
+    assert!(
+        after_a_week == 0 && gone,
+        "asks leave the board 7 days after they were posted"
+    );
+}
+
+#[test]
+fn an_ask_stays_on_the_board_for_exactly_seven_days() {
+    // Arrange
+    const SEVEN_DAYS_SECS: u64 = 7 * 24 * 60 * 60;
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let text = Description::try_new("Laser cutter").expect("valid line");
+    let (ask_id, _) = board
+        .post_ask(asker.id, text, now)
+        .expect("a first ask is accepted");
+
+    // Act
+    let _ = board.tick(now.plus_secs(SEVEN_DAYS_SECS - 1));
+    let listed_a_second_before = board.get_ask(ask_id).is_some();
+    let _ = board.tick(now.plus_secs(SEVEN_DAYS_SECS));
+    let listed_at_seven_days = board.get_ask(ask_id).is_some();
+
+    // Assert
+    assert!(
+        listed_a_second_before,
+        "an ask stays on the board for the whole 7 days"
+    );
+    assert!(
+        !listed_at_seven_days,
+        "an ask leaves the board exactly 7 days after it was posted"
     );
 }

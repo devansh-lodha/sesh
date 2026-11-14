@@ -1199,6 +1199,21 @@ input::-webkit-date-and-time-value {
   box-shadow: var(--shadow-thumb);
 }
 
+/* The Host and Ask switch: links styled as a segmented control. */
+.segmented-links {
+  margin-bottom: 16px;
+}
+
+.segmented-links .segment {
+  color: inherit;
+  text-decoration: none;
+}
+
+.segmented-links .segment[aria-current="page"] {
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
+}
+
 .segment-input:focus-visible + .segment {
   outline: 2px solid var(--tint);
   outline-offset: -2px;

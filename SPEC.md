@@ -81,6 +81,10 @@ One checkable promise per row. A statement is done when every test named beside 
 | S61 | One person can send at most five feedback notes an hour, and each note carries a secret the feedback sheet checks. | http_flows::feedback_is_limited_to_five_notes_an_hour_and_carries_the_sheet_secret |
 | S62 | After a restart with no saved board, new seshes never take an earlier sesh's id, so an old link never opens someone else's sesh. | restart::start_without_a_saved_board_never_reuses_an_earlier_sesh_id |
 | S63 | Before the host checks in, at most half the seats (rounded up) can be saved; the rest open at check-in for whoever is there. | domain_lifecycle::only_half_the_seats_can_be_saved_before_the_host_checks_in, http_flows::upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in |
+| S64 | Anyone can ask for a sesh with one line, and the board lists asks below the seshes, newest first, without saying who asked. | http_flows::asking_puts_one_line_on_the_board_that_anyone_can_host |
+| S65 | Anyone can say they would join an ask and take it back, and the ask shows only how many would join, counting the asker. | domain_lifecycle::an_ask_shows_how_many_would_join_and_never_who, http_flows::asking_puts_one_line_on_the_board_that_anyone_can_host |
+| S66 | Hosting an ask starts the post form with its line, and once posted, everyone who asked or would join is told, the host excepted, and the ask leaves the board. | domain_lifecycle::hosting_an_ask_tells_everyone_who_wanted_it_and_takes_it_off_the_board, http_flows::asking_puts_one_line_on_the_board_that_anyone_can_host |
+| S67 | A person can have at most 3 open asks, and an ask leaves the board 7 days after it was posted. | domain_lifecycle::asks_are_limited_per_person_and_leave_the_board_after_a_week, domain_lifecycle::an_ask_stays_on_the_board_for_exactly_seven_days |
 
 ## Measured by hand, not yet a statement
 

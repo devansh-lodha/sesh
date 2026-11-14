@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
+use crate::domain::{Ask, HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
 use crate::views::assets;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, render_page, seats_pill, time_tag,
@@ -26,6 +26,8 @@ pub struct BoardView<'a> {
     pub live: &'a [&'a Sesh],
     /// Upcoming seshes matching the search.
     pub upcoming: &'a [&'a Sesh],
+    /// Open asks matching the search, newest first.
+    pub asks: &'a [&'a Ask],
     /// Seshes the viewer hosts.
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
@@ -54,7 +56,11 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     }
 
     let searching = !view.query.trim().is_empty();
-    let total = view.live.len().saturating_add(view.upcoming.len());
+    let total = view
+        .live
+        .len()
+        .saturating_add(view.upcoming.len())
+        .saturating_add(view.asks.len());
     if searching || total >= SEARCH_THRESHOLD {
         let _ = write!(
             html,
@@ -94,6 +100,16 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         );
         for &sesh in view.upcoming {
             render_upcoming_row(&mut html, sesh, view.user_id, now);
+        }
+        html.push_str("</ul></section>");
+    }
+
+    if !view.asks.is_empty() {
+        html.push_str(
+            r#"<section class="section"><h2 class="section-title">Asked for</h2><ul class="list">"#,
+        );
+        for &ask in view.asks {
+            render_ask_row(&mut html, ask, view.user_id, now);
         }
         html.push_str("</ul></section>");
     }
@@ -255,6 +271,26 @@ fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
         place = escape_html(sesh.place.as_str()),
         end = time_tag(sesh.end_at),
         chevron = icon("chevron-right")
+    );
+}
+
+/// One ask on the board: its line, how many would join, and when it was asked. No names.
+fn render_ask_row(out: &mut String, ask: &Ask, user_id: UserId, now: Timestamp) {
+    let trailing = if ask.asker == user_id {
+        r#"<span class="pill pill-own">Yours</span>"#
+    } else if ask.wanted_by(user_id) {
+        r#"<span class="pill pill-own">You'd join</span>"#
+    } else {
+        ""
+    };
+    let _ = write!(
+        out,
+        r#"<li><a class="row row-link" href="/asks/{id}"><span class="row-text"><span class="row-title">{text}</span><span class="row-sub">{count} would join &middot; asked {ago}</span></span>{trailing}{chevron}</a></li>"#,
+        id = ask.id,
+        text = escape_html(ask.text.as_str()),
+        count = ask.would_join(),
+        ago = ask.asked_ago(now),
+        chevron = icon("chevron-right"),
     );
 }
 

@@ -265,6 +265,17 @@ fn snapshot_reads_back_exactly_what_was_saved() {
         .with_board_mut(|board| board.post_sesh(input, now))
         .expect("lock ok")
         .expect("post succeeds");
+    let asked = Description::try_new("Laser cutter basics").expect("valid line");
+    state
+        .with_board_mut(|board| {
+            board.post_ask(
+                UserId::from_verified_subject("asker@iitgn.ac.in", &[0x5a_u8; 32]),
+                asked,
+                now,
+            )
+        })
+        .expect("lock ok")
+        .expect("ask succeeds");
     let snapshot = state.snapshot(now).expect("the board can be read");
 
     // Act
@@ -284,6 +295,10 @@ fn snapshot_reads_back_exactly_what_was_saved() {
     assert!(
         json.contains(r#""capacity":20"#),
         "a sesh's seats are saved as a number"
+    );
+    assert!(
+        json.contains("Laser cutter basics"),
+        "open asks are saved with the board, so a deploy never drops them"
     );
     assert_eq!(
         older, snapshot,
