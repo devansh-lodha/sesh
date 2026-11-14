@@ -1,0 +1,83 @@
+# Every pull request and every push to main runs the checks. A push to main that passes
+# them is built and made live, and a release that fails its health check is rolled back
+# automatically. Deploys need the repository secrets DEPLOY_HOST, DEPLOY_KEY (private key
+# for the sesh user), and KNOWN_HOSTS (output of ssh-keyscan DEPLOY_HOST).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same pull request replaces its running checks; pushes to main
+# always run to completion.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ hashFiles('Cargo.lock') }}
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --all-features --locked
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Docs
+        run: cargo doc --no-deps --locked
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency: deploy
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.KNOWN_HOSTS }}
+          HOST: sesh@${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          release="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          ssh "$HOST" "mkdir -p /srv/sesh/releases/$release"
+          scp target/release/cs437-saab-hack "$HOST:/srv/sesh/releases/$release/sesh"
+          scp deploy/activate.sh "$HOST:/srv/sesh/releases/$release/activate.sh"
+          ssh "$HOST" "bash /srv/sesh/releases/$release/activate.sh $release"
