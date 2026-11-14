@@ -92,6 +92,9 @@ pub struct AppConfig {
     /// Where pilot feedback notes are sent, such as a Google Sheet's Apps Script web app;
     /// `None` hides the feedback box.
     pub feedback_url: Option<String>,
+    /// A shared secret sent with every note, so the receiving sheet can refuse notes that
+    /// did not come from Sesh; `None` sends notes without one.
+    pub feedback_secret: Option<String>,
 }
 
 /// Reasons the server refuses to start with the current environment.
@@ -119,7 +122,8 @@ impl AppConfig {
     /// Builds the configuration from CLI arguments (`--port 4000` or `4000`) and environment
     /// variables: `PORT`, `HOST`, `SESH_DEV`, `SESH_HMAC_SECRET`, `SESH_PUBLIC_URL`,
     /// `SESH_DEMO_SESHES`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-    /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, and `SESH_FEEDBACK_URL`.
+    /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, `SESH_FEEDBACK_URL`, and
+    /// `SESH_FEEDBACK_SECRET`.
     ///
     /// # Errors
     ///
@@ -191,6 +195,7 @@ impl AppConfig {
             daily_totals_path,
             board_snapshot_path,
             feedback_url,
+            feedback_secret: env_value("SESH_FEEDBACK_SECRET"),
         })
     }
 
@@ -208,6 +213,7 @@ impl AppConfig {
             daily_totals_path: None,
             board_snapshot_path: None,
             feedback_url: None,
+            feedback_secret: None,
         }
     }
 

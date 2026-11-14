@@ -123,6 +123,11 @@ pub struct Seat {
     pub joined_at: Timestamp,
     /// Current status of the seat (`OnTheWay` or `Arrived`).
     pub status: SeatStatus,
+    /// This seat's place among the seats of its sesh, fixed when the seat is taken. Its
+    /// arrival code depends only on this slot and the minute, so other people arriving or
+    /// leaving never change it. Distinct within a sesh.
+    #[serde(default)]
+    pub code_slot: u16,
 }
 
 impl Seat {
@@ -292,20 +297,18 @@ impl Sesh {
         true
     }
 
-    /// Computes the current minute's unique 3-digit [`ArrivalCode`] for each `OnTheWay` seat.
+    /// Computes the current minute's 3-digit [`ArrivalCode`] for each `OnTheWay` seat. No two
+    /// seats share a code, since their slots differ.
     #[must_use]
     pub fn current_arrival_codes(
         &self,
         secret: &[u8; 32],
         now: Timestamp,
     ) -> Vec<(SeatId, ArrivalCode)> {
-        let mut codes: Vec<ArrivalCode> = Vec::with_capacity(self.seats.len());
         let mut out: Vec<(SeatId, ArrivalCode)> = Vec::with_capacity(self.seats.len());
-
         for seat in &self.seats {
             if seat.is_on_the_way() {
-                let code = ArrivalCode::generate(secret, self.id, seat.id, now, &codes);
-                codes.push(code);
+                let code = ArrivalCode::for_slot(secret, self.id, seat.code_slot, now);
                 out.push((seat.id, code));
             }
         }
@@ -320,13 +323,43 @@ impl Sesh {
         secret: &[u8; 32],
         now: Timestamp,
     ) -> Option<ArrivalCode> {
-        let pairs = self.current_arrival_codes(secret, now);
-        for (id, code) in pairs {
-            if id == seat_id {
-                return Some(code);
+        self.seats
+            .iter()
+            .find(|seat| seat.id == seat_id && seat.is_on_the_way())
+            .map(|seat| ArrivalCode::for_slot(secret, self.id, seat.code_slot, now))
+    }
+
+    /// Returns the smallest code slot no current seat holds, for a seat about to be taken.
+    #[must_use]
+    pub fn free_code_slot(&self) -> u16 {
+        let taken: BTreeSet<u16> = self.seats.iter().map(|seat| seat.code_slot).collect();
+        let mut slot: u16 = 0;
+        while taken.contains(&slot) {
+            slot = slot.saturating_add(1);
+        }
+        slot
+    }
+
+    /// Gives every seat a distinct code slot, keeping each seat's slot unless an earlier
+    /// seat already holds it. A board saved before slots existed reads them all as 0.
+    pub fn repair_code_slots(&mut self) {
+        let mut taken: BTreeSet<u16> = BTreeSet::new();
+        let mut clashing: Vec<usize> = Vec::new();
+        for (index, seat) in self.seats.iter().enumerate() {
+            if !taken.insert(seat.code_slot) {
+                clashing.push(index);
             }
         }
-        None
+        for index in clashing {
+            let mut slot: u16 = 0;
+            while taken.contains(&slot) {
+                slot = slot.saturating_add(1);
+            }
+            taken.insert(slot);
+            if let Some(seat) = self.seats.get_mut(index) {
+                seat.code_slot = slot;
+            }
+        }
     }
 
     /// Returns `true` if `code` is the seat's current code, or its previous code within

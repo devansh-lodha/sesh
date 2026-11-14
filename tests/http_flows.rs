@@ -59,6 +59,14 @@ mod support {
         app_from(config)
     }
 
+    /// A development app that passes feedback on to `url` with a shared `secret`.
+    pub(crate) fn test_app_with_feedback_secret(url: &str, secret: &str) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.feedback_url = Some(url.to_owned());
+        config.feedback_secret = Some(secret.to_owned());
+        app_from(config)
+    }
+
     fn app_from(config: AppConfig) -> TestApp {
         let secret = config.hmac_secret;
         let state = AppState::new(config);
@@ -1380,6 +1388,44 @@ async fn feedback_reaches_the_team_without_a_name_and_is_not_kept() {
     assert!(
         !saved.contains("Board feels fast"),
         "Sesh itself keeps no copy of the note"
+    );
+}
+
+#[tokio::test]
+async fn feedback_is_limited_to_five_notes_an_hour_and_carries_the_sheet_secret() {
+    // Arrange
+    let (url, received) = support::fake_sheet(true).await;
+    let app = support::test_app_with_feedback_secret(&url, "sheet-secret");
+    let user = app.cookie("meera.r@iitgn.ac.in", "Meera");
+
+    // Act
+    let mut sent = Vec::new();
+    for note in 1_u8..=6 {
+        let body = format!("message=Note+{note}");
+        sent.push(app.post("/you/feedback", Some(&user), &body).await.status());
+    }
+    let after_limit = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    let notes = received.lock().expect("sheet lock").clone();
+    assert_eq!(
+        notes.len(),
+        5,
+        "one person reaches the sheet at most five times an hour"
+    );
+    assert!(
+        notes
+            .iter()
+            .all(|note| note.contains(r#""secret":"sheet-secret""#)),
+        "every note carries the shared secret, so the sheet can refuse notes from anywhere else"
+    );
+    assert!(
+        sent.iter().all(|status| *status == StatusCode::SEE_OTHER),
+        "each attempt returns to You, the refused one included"
+    );
+    assert!(
+        after_limit.contains("5 notes an hour"),
+        "the sixth note is refused with the reason"
     );
 }
 

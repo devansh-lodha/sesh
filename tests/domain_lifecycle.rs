@@ -298,6 +298,104 @@ fn arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window
 }
 
 #[test]
+fn every_arrival_code_changes_at_every_minute_and_never_repeats_another_seat() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let guests = [
+        support::person("Asha"),
+        support::person("Bilal"),
+        support::person("Chen"),
+    ];
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 5, now).expect("post succeeds");
+    let mut seats = Vec::new();
+    for guest in &guests {
+        seats.push(support::join(&mut board, guest, sesh_id, now).expect("join succeeds"));
+    }
+    let sesh = board.get_sesh(sesh_id).expect("sesh exists");
+
+    // Act
+    let mut repeats = 0_u32;
+    let mut shared = 0_u32;
+    let mut previous: Vec<u16> = Vec::new();
+    for minute in 0..5_000 {
+        let at = now.plus_mins(minute);
+        let mut codes: Vec<u16> = Vec::new();
+        for &seat in &seats {
+            let code = sesh
+                .arrival_code_for_seat(seat, &TEST_SECRET, at)
+                .expect("an on-the-way seat has a code");
+            codes.push(code.get());
+        }
+        for (index, code) in codes.iter().enumerate() {
+            if previous.get(index) == Some(code) {
+                repeats = repeats.saturating_add(1);
+            }
+            if codes.iter().filter(|other| *other == code).count() > 1 {
+                shared = shared.saturating_add(1);
+            }
+        }
+        previous = codes;
+    }
+
+    // Assert
+    assert_eq!(
+        repeats, 0,
+        "a code always changes at the minute, so an old code never outlives its grace window"
+    );
+    assert_eq!(
+        shared, 0,
+        "two people on the way never see the same code in the same minute"
+    );
+}
+
+#[test]
+fn arrival_codes_never_shift_when_someone_else_arrives_or_leaves() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let arriving = support::person("Arjun");
+    let leaving = support::person("Leela");
+    let staying = support::person("Sam");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 5, now).expect("post succeeds");
+    let arriving_seat = support::join(&mut board, &arriving, sesh_id, now).expect("join succeeds");
+    support::join(&mut board, &leaving, sesh_id, now).expect("join succeeds");
+    let staying_seat = support::join(&mut board, &staying, sesh_id, now).expect("join succeeds");
+    let before = board.clone();
+
+    // Act
+    board
+        .confirm_arrival_by_host(sesh_id, host.id, arriving_seat, now)
+        .expect("the host can mark an arrival");
+    board
+        .leave_sesh(sesh_id, leaving.id, now)
+        .expect("a seat holder can leave");
+    let mut shifted = 0_u32;
+    for minute in 0..900 {
+        let at = now.plus_mins(minute);
+        let was = before
+            .get_sesh(sesh_id)
+            .and_then(|sesh| sesh.arrival_code_for_seat(staying_seat, &TEST_SECRET, at));
+        let is = board
+            .get_sesh(sesh_id)
+            .and_then(|sesh| sesh.arrival_code_for_seat(staying_seat, &TEST_SECRET, at));
+        if was != is {
+            shifted = shifted.saturating_add(1);
+        }
+    }
+
+    // Assert
+    assert_eq!(
+        shifted, 0,
+        "the code beside someone's name stays put when others arrive or leave, in every minute"
+    );
+}
+
+#[test]
 fn five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm() {
     // Arrange
     let mut board = BoardState::new(TEST_SECRET);

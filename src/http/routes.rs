@@ -52,7 +52,14 @@ const MAX_DURATION_MINS: u64 = 720;
 /// Constructs the complete application [`Router`] with security headers, compression, and tracing.
 pub fn build_router(state: AppState) -> Router {
     let production = matches!(state.config().mode, RunMode::Production);
-    let mut router = Router::new()
+    // Production never registers development sign-in, so a post to it is refused before
+    // its body is read and cannot hold a connection open.
+    let base = if state.config().allows_dev_sign_in() {
+        Router::new().route("/auth/dev", post(post_dev_signin))
+    } else {
+        Router::new()
+    };
+    let mut router = base
         .route("/health", get(health))
         .route("/manifest.webmanifest", get(pwa::serve_manifest))
         .route("/sw.js", get(pwa::serve_service_worker))
@@ -63,7 +70,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/signin", get(get_signin))
         .route("/auth/google", get(get_google_start))
         .route("/auth/google/callback", get(get_google_callback))
-        .route("/auth/dev", post(post_dev_signin))
         .route("/welcome", get(get_welcome))
         .route("/signout", post(post_signout))
         .route("/", get(get_board))
@@ -832,7 +838,12 @@ async fn post_feedback(
             return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
         }
     };
-    if let Err(err) = feedback::send(url, &message).await {
+    let user_id = session.user_id;
+    if let Err(err) = state.with_board(|board| board.check_feedback_allowance(user_id, now))? {
+        return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
+    }
+    let secret = state.config().feedback_secret.as_deref();
+    if let Err(err) = feedback::send(url, secret, &message).await {
         tracing::warn!(error = %err, "feedback could not be passed on");
         let kept = FeedbackBox {
             draft: &form.message,
@@ -843,6 +854,7 @@ async fn post_feedback(
         let html = render_you(&state, &session, &headers, kept).await?;
         return Ok((StatusCode::BAD_GATEWAY, Html(html)).into_response());
     }
+    state.with_board_mut(|board| board.record_feedback(user_id, now))?;
     state.flash(
         session.user_id,
         now,

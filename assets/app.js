@@ -189,6 +189,25 @@
     }
   }
 
+  // Shows a banner like the ones the server sends; it leaves on its own.
+  function showNotice(title, body) {
+    var holder = document.getElementById("notices");
+    if (!holder) return;
+    var notice = document.createElement("div");
+    notice.className = "notice glass";
+    notice.setAttribute("data-notice", "");
+    var text = document.createElement("div");
+    text.className = "notice-text";
+    var strong = document.createElement("strong");
+    strong.textContent = title;
+    var span = document.createElement("span");
+    span.textContent = body;
+    text.appendChild(strong);
+    text.appendChild(span);
+    notice.appendChild(text);
+    holder.appendChild(notice);
+  }
+
   function dismissNotice(notice) {
     if (notice.classList.contains("notice-out")) return;
     notice.classList.add("notice-out");
@@ -200,6 +219,11 @@
     if (!el) return false;
     if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
     return el.tagName === "INPUT" && ["radio", "checkbox", "submit", "button"].indexOf(el.type) === -1;
+  }
+
+  // Whether a refresh must wait: someone is typing, or has a disclosure or sheet open.
+  function heldBack() {
+    return isEditing() || !!document.querySelector("#main details[open], dialog[open]");
   }
 
   function scheduleRefresh(delay) {
@@ -226,7 +250,7 @@
       scheduleRefresh(INTERACTION_QUIET_MS - sinceInteraction);
       return;
     }
-    if (refreshing || isEditing() || document.querySelector("#main details[open], dialog[open]")) {
+    if (refreshing || heldBack()) {
       refreshQueued = true;
       return;
     }
@@ -238,7 +262,13 @@
         return res.text();
       })
       .then(function (html) {
-        if (html && !submitting) swap(html);
+        if (!html || submitting) return;
+        // Typing may have started while the page was loading; never replace it.
+        if (heldBack() || Date.now() - lastInteraction < INTERACTION_QUIET_MS) {
+          refreshQueued = true;
+          return;
+        }
+        swap(html);
       })
       .catch(function () {})
       .then(function () {
@@ -655,8 +685,14 @@
           window.scrollTo(0, 0);
         })
         .catch(function () {
+          // The post may or may not have reached Sesh, and sending it again could apply it
+          // twice. Say so instead; live updates show the real state once the connection is back.
           submitting = false;
-          form.submit();
+          if (button) {
+            button.disabled = false;
+            button.removeAttribute("data-busy");
+          }
+          showNotice("Couldn't reach Sesh", "Check your connection, then try again.");
         });
       return;
     }

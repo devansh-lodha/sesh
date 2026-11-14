@@ -32,6 +32,16 @@ const MAX_SESHES_PER_HOST: usize = 10;
 /// to inflate every host's count.
 pub const MAX_MAYBES_PER_PERSON: usize = 3;
 
+/// Feedback notes one person can send in an hour: enough for real notes, too few to flood
+/// the team's sheet.
+pub const MAX_FEEDBACK_PER_HOUR: usize = 5;
+
+/// The window the feedback allowance counts over (1 hour).
+const FEEDBACK_WINDOW_SECS: u64 = 3_600;
+
+/// Start of the clock that seeds ids on a start with no saved board: 1 Nov 2026, 00:00 UTC.
+const ID_CLOCK_EPOCH_SECS: u64 = 1_793_491_200;
+
 /// The live board saved across a restart, so a deploy drops no one's sesh or seat. The
 /// signing secret comes from configuration and daily totals have their own file, so
 /// neither is included.
@@ -192,6 +202,9 @@ pub struct BoardState {
     seshes: BTreeMap<SeshId, Sesh>,
     notices: BTreeMap<UserId, Vec<Notice>>,
     daily_totals: BTreeMap<String, DailyTotals>,
+    /// When each person sent feedback in the last hour, for the hourly allowance. Only the
+    /// times, never the notes; not saved across a restart.
+    feedback_sent: BTreeMap<UserId, Vec<Timestamp>>,
 }
 
 impl BoardState {
@@ -214,7 +227,46 @@ impl BoardState {
             seshes: BTreeMap::new(),
             notices: BTreeMap::new(),
             daily_totals,
+            feedback_sent: BTreeMap::new(),
         }
+    }
+
+    /// Moves the next ids past every id an earlier run could have given out, for a start
+    /// with no saved board. Ids then follow the clock in seconds, which no run outpaces, so
+    /// an old link, such as one in a calendar entry, never opens someone else's sesh.
+    pub fn start_ids_from_clock(&mut self, now: Timestamp) {
+        let floor = now.as_secs().saturating_sub(ID_CLOCK_EPOCH_SECS).max(1);
+        self.next_sesh_id = self.next_sesh_id.max(floor);
+        self.next_seat_id = self.next_seat_id.max(floor);
+    }
+
+    /// Refuses a note beyond the hourly feedback allowance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Conflict`] once `user_id` has sent
+    /// [`MAX_FEEDBACK_PER_HOUR`] notes in the last hour.
+    pub fn check_feedback_allowance(
+        &self,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<(), AppError> {
+        let cutoff = now.minus_secs(FEEDBACK_WINDOW_SECS);
+        let recent = self
+            .feedback_sent
+            .get(&user_id)
+            .map_or(0, |sent| sent.iter().filter(|at| **at > cutoff).count());
+        if recent >= MAX_FEEDBACK_PER_HOUR {
+            return Err(AppError::Conflict(format!(
+                "you can send {MAX_FEEDBACK_PER_HOUR} notes an hour, so try again a little later"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Counts a sent note toward `user_id`'s hourly allowance.
+    pub fn record_feedback(&mut self, user_id: UserId, now: Timestamp) {
+        self.feedback_sent.entry(user_id).or_default().push(now);
     }
 
     /// Returns the server HMAC secret used for arrival codes and opaque IDs.
@@ -256,11 +308,12 @@ impl BoardState {
         let mut next_sesh_id = snapshot.next_sesh_id.max(1);
         let mut next_seat_id = snapshot.next_seat_id.max(1);
         let mut seshes = BTreeMap::new();
-        for sesh in snapshot.seshes {
+        for mut sesh in snapshot.seshes {
             next_sesh_id = next_sesh_id.max(sesh.id.get().saturating_add(1));
             for seat in &sesh.seats {
                 next_seat_id = next_seat_id.max(seat.id.get().saturating_add(1));
             }
+            sesh.repair_code_slots();
             seshes.insert(sesh.id, sesh);
         }
         let mut notices = BTreeMap::new();
@@ -680,6 +733,7 @@ impl BoardState {
         let released = self.release_seat_of(user_id);
         let seat_id = SeatId::new(self.next_seat_id);
         self.next_seat_id = self.next_seat_id.saturating_add(1);
+        let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         let seat = Seat {
             id: seat_id,
             user_id,
@@ -689,8 +743,8 @@ impl BoardState {
                 eta,
                 hold_expires_at,
             },
+            code_slot: target.free_code_slot(),
         };
-        let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         target.seats.push(seat);
         // The seat replaces the maybe; counting both would tell the host one person twice.
         let _ = target.maybes.remove(&user_id);
@@ -1376,6 +1430,11 @@ impl BoardState {
         self.notices.retain(|_, list| {
             list.retain(|n| n.created_at > cutoff);
             !list.is_empty()
+        });
+        let feedback_cutoff = now.minus_secs(FEEDBACK_WINDOW_SECS);
+        self.feedback_sent.retain(|_, sent| {
+            sent.retain(|at| *at > feedback_cutoff);
+            !sent.is_empty()
         });
 
         mutation

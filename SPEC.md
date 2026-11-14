@@ -32,8 +32,8 @@ One checkable promise per row. A statement is done when every test named beside 
 | S6 | A scheduled sesh is cancelled if its host has not checked in 15 minutes after the start, and the host is told why. | domain_lifecycle::scheduled_sesh_without_check_in_is_cancelled_after_15_minutes_and_the_host_is_told |
 | S7 | A sesh leaves every board as soon as its time is up or its host ends it. | domain_lifecycle::sesh_reaching_its_end_time_leaves_the_board_at_once, domain_lifecycle::host_ending_early_tells_guests_but_not_the_host, http_flows::join_code_arrival_and_early_end_lifecycle_succeeds |
 | S8 | A seat not confirmed within 15 minutes is released and reopens. | domain_lifecycle::unconfirmed_seat_is_released_after_15_minutes_and_the_sesh_reopens |
-| S9 | Each person on the way has their own 3-digit arrival code. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window |
-| S10 | Arrival codes change every minute, and the old code stops working 10 seconds after a change. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window |
+| S9 | Each person on the way has their own 3-digit arrival code. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window, domain_lifecycle::every_arrival_code_changes_at_every_minute_and_never_repeats_another_seat |
+| S10 | Arrival codes change every minute, and the old code stops working 10 seconds after a change. | domain_lifecycle::arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window, domain_lifecycle::every_arrival_code_changes_at_every_minute_and_never_repeats_another_seat |
 | S11 | After five wrong codes, code entry for that seat is locked, even for the right code. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm, http_flows::five_wrong_codes_lock_entry_even_for_the_right_code |
 | S12 | After code entry locks, the host's Arrived tap still confirms the seat. | domain_lifecycle::five_wrong_codes_lock_code_entry_but_the_host_can_still_confirm |
 | S13 | Nobody can host two seshes whose times overlap. | domain_lifecycle::scheduling_beyond_7_days_or_overlapping_your_own_sesh_is_rejected, domain_lifecycle::extending_into_another_hosted_sesh_is_rejected, domain_lifecycle::hosting_seshes_at_different_times_is_allowed, domain_lifecycle::checking_in_early_never_overlaps_a_sesh_still_running |
@@ -76,6 +76,10 @@ One checkable promise per row. A statement is done when every test named beside 
 | S51 | A person can say maybe to at most 3 seshes at once, and never to their own sesh, a full one, or one they were removed from. | domain_lifecycle::maybes_are_limited_to_three_and_refused_where_a_seat_could_not_be_taken |
 | S52 | People who said maybe are told when the sesh is cancelled or ends early, and get no other notices. | domain_lifecycle::maybes_hear_only_about_cancelling_or_ending_early |
 | S53 | The seat count is a number from 1 to 20, typed or set with minus and plus, and anything else is refused with the reason and everything typed kept. | http_flows::seat_count_is_a_number_from_1_to_20_set_with_a_stepper |
+| S59 | A restart saves the live board even while a request is stalled halfway through an upload. | restart::stalled_upload_never_holds_up_saving_the_board |
+| S60 | An arrival code never changes because someone else arrives or leaves. | domain_lifecycle::arrival_codes_never_shift_when_someone_else_arrives_or_leaves |
+| S61 | One person can send at most five feedback notes an hour, and each note carries a secret the feedback sheet checks. | http_flows::feedback_is_limited_to_five_notes_an_hour_and_carries_the_sheet_secret |
+| S62 | After a restart with no saved board, new seshes never take an earlier sesh's id, so an old link never opens someone else's sesh. | restart::start_without_a_saved_board_never_reuses_an_earlier_sesh_id |
 
 ## Measured by hand, not yet a statement
 

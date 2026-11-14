@@ -1,11 +1,13 @@
 //! Restarts: the live board saved on shutdown comes back on start, and the saved file
 //! never outlives the restart.
 
+use std::time::Duration;
+
 use cs437_saab_hack::domain::{
     Description, EtaMinutes, FirstName, Place, PostSeshInput, SeatCapacity, SeshId, Timestamp,
     UserId,
 };
-use cs437_saab_hack::{AppConfig, AppState, state};
+use cs437_saab_hack::{AppConfig, AppState, server, state};
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]
@@ -286,5 +288,86 @@ fn snapshot_reads_back_exactly_what_was_saved() {
     assert_eq!(
         older, snapshot,
         "a sesh saved as open to anyone by an older server comes back with the most seats"
+    );
+}
+
+#[tokio::test]
+async fn stalled_upload_never_holds_up_saving_the_board() {
+    // Arrange
+    let scratch = support::ScratchDir::new("restart-stalled-upload");
+    let path = scratch.path().join("board.json");
+    let mut config = AppConfig::for_testing();
+    config.board_snapshot_path = Some(path.clone());
+    let app_state = AppState::new(config);
+    support::post(&app_state, "Kabir", Timestamp::now()).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port is free");
+    let address = listener.local_addr().expect("the listener has an address");
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let stop = async move {
+        drop(stop_rx.await);
+    };
+    let serving = tokio::spawn(server::serve(
+        listener,
+        app_state,
+        stop,
+        Duration::from_millis(300),
+    ));
+    let stalled = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("the server accepts connections");
+    stalled
+        .writable()
+        .await
+        .expect("the connection is writable");
+    let partial = b"POST /auth/dev HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\nemail=a";
+    stalled
+        .try_write(partial)
+        .expect("the start of the upload is sent");
+    // Let the server read the headers and start waiting for the rest of the body.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // Act
+    stop_tx.send(()).expect("the server is still running");
+    let finished = tokio::time::timeout(Duration::from_secs(5), serving).await;
+
+    // Assert
+    assert!(
+        finished.is_ok(),
+        "an upload that never finishes cannot keep the server from stopping"
+    );
+    assert!(
+        path.exists(),
+        "the live board is saved even while an upload is stalled"
+    );
+    drop(stalled);
+}
+
+#[tokio::test]
+async fn start_without_a_saved_board_never_reuses_an_earlier_sesh_id() {
+    // Arrange
+    let first_start = Timestamp::from_secs(1_800_000_000);
+    let first_run = support::fresh_state();
+    first_run
+        .with_board_mut(|board| board.start_ids_from_clock(first_start))
+        .expect("lock ok");
+    let mut earlier = Vec::new();
+    for host in ["Kabir", "Meera", "Zoya"] {
+        earlier.push(support::post(&first_run, host, first_start).await);
+    }
+
+    // Act
+    let restart = first_start.plus_secs(30);
+    let second_run = support::fresh_state();
+    second_run
+        .with_board_mut(|board| board.start_ids_from_clock(restart))
+        .expect("lock ok");
+    let later = support::post(&second_run, "Kabir", restart).await;
+
+    // Assert
+    assert!(
+        earlier.iter().all(|id| later > *id),
+        "a sesh posted after a restart with no saved board never takes an earlier sesh's id, so an old link never opens someone else's sesh"
     );
 }
