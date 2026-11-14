@@ -83,7 +83,7 @@ Each seat holds a slot, fixed when the seat is taken and distinct within its ses
 - A live sesh past its end, or with a prompt past its deadline, is removed with its linked notices, and the people in it are told.
 - A live sesh 2 hours after its last confirmation gets a Still here? prompt with a 10-minute deadline.
 - A seat on the way past its 15-minute hold is released, and the joiner is told.
-- A maybe 30 minutes old, or on an upcoming sesh that has started, is withdrawn.
+- A maybe is withdrawn 30 minutes after it was said, or 30 minutes after an upcoming sesh starts.
 - An ask 7 days old is removed.
 - A notice older than an hour is deleted, except a hosted-ask notice, which lasts until seen or the sesh ends.
 

@@ -34,7 +34,7 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - Product changes: room for 1 to 20, the half-seat rule, the hosting limit of 3, the wording pass, Light and Dark starting dark, asks, learner wording on the post form and How Sesh works, automatic Google Calendar, the desktop layout, and the crate renamed to `sesh`.
 - Review fixes: #28 (save the board on shutdown even with a stalled request), #29 (closed by the calendar work), all six items in #30, then a summary on #31.
 - Replies: #21 and #27 now; #19 once calendar sync is live. Delete merged and stale branches afterwards.
-- Google Cloud: enable the Google Calendar API on the sign-in project and register the calendar redirect address before calendar sync ships.
+- Google Cloud: enable the Google Calendar API on the sign-in project before calendar sync ships. It reuses the sign-in redirect address, so the OAuth client needs no change.
 - Monday 16 Nov: four more user sessions logged in USERS.md, and a timed feature request from outside the team, handled with the new-feature skill.
 - Reference: a compiled reference on learning and technology will go under `docs/reference/` once it is generated, and [reasoning/theory.md](reasoning/theory.md) will then be refined from it.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
