@@ -19,8 +19,8 @@ const MINUTE_START: u64 = 1_762_000_020;
 mod support {
     use cs437_saab_hack::AppError;
     use cs437_saab_hack::domain::{
-        ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, MaybePolicy,
-        Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+        ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
+        PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
     };
 
     use super::TEST_SECRET;
@@ -55,29 +55,6 @@ mod support {
             end_at,
             SeatCapacity::try_new(seats)?,
         );
-        board.post_sesh(input, now).map(|(id, _)| id)
-    }
-
-    /// Posts like [`post`], with maybes allowed.
-    pub(crate) fn post_allowing_maybe(
-        board: &mut BoardState,
-        host: &Person,
-        start_at: Option<Timestamp>,
-        end_at: Timestamp,
-        seats: u8,
-        now: Timestamp,
-    ) -> Result<SeshId, AppError> {
-        let input = PostSeshInput::new(
-            host.id,
-            host.name.clone(),
-            Description::try_new("Badminton doubles practice")?,
-            Place::try_new("Sports complex, court 2")?,
-            None,
-            start_at,
-            end_at,
-            SeatCapacity::try_new(seats)?,
-        )
-        .with_maybe(MaybePolicy::Allowed);
         board.post_sesh(input, now).map(|(id, _)| id)
     }
 
@@ -1292,7 +1269,7 @@ fn a_maybe_holds_no_seat_and_is_counted_for_the_host() {
     let mut board = BoardState::new(TEST_SECRET);
     let now = Timestamp::from_secs(MINUTE_START);
     let host = support::person("Devansh");
-    let sesh_id = support::post_allowing_maybe(&mut board, &host, None, now.plus_mins(120), 2, now)
+    let sesh_id = support::post(&mut board, &host, None, now.plus_mins(120), 2, now)
         .expect("live post succeeds");
     for tag in ["Asha", "Bina", "Chetan"] {
         board
@@ -1330,7 +1307,7 @@ fn taking_a_seat_or_withdrawing_clears_the_maybe() {
     let host = support::person("Devansh");
     let joiner = support::person("Asha");
     let undecided = support::person("Bina");
-    let sesh_id = support::post_allowing_maybe(&mut board, &host, None, now.plus_mins(120), 3, now)
+    let sesh_id = support::post(&mut board, &host, None, now.plus_mins(120), 3, now)
         .expect("live post succeeds");
     board
         .say_maybe(sesh_id, joiner.id, now)
@@ -1362,11 +1339,10 @@ fn a_maybe_runs_out_30_minutes_after_it_is_said_or_after_the_start() {
     let later_host = support::person("Kabir");
     let person = support::person("Asha");
     let other = support::person("Bina");
-    let live =
-        support::post_allowing_maybe(&mut board, &live_host, None, now.plus_mins(240), 3, now)
-            .expect("live post succeeds");
+    let live = support::post(&mut board, &live_host, None, now.plus_mins(240), 3, now)
+        .expect("live post succeeds");
     let start = now.plus_mins(60);
-    let upcoming = support::post_allowing_maybe(
+    let upcoming = support::post(
         &mut board,
         &later_host,
         Some(start),
@@ -1438,15 +1414,11 @@ fn maybes_are_limited_to_three_and_refused_where_a_seat_could_not_be_taken() {
     for tag in ["Asha", "Bina", "Chetan", "Dev"] {
         let open_host = support::person(tag);
         open.push(
-            support::post_allowing_maybe(&mut board, &open_host, None, end, 3, now)
-                .expect("live post succeeds"),
+            support::post(&mut board, &open_host, None, end, 3, now).expect("live post succeeds"),
         );
     }
     let host = support::person("Kabir");
-    let own = support::post_allowing_maybe(&mut board, &host, None, end, 1, now)
-        .expect("live post succeeds");
-    let without = support::post(&mut board, &support::person("Esha"), None, end, 3, now)
-        .expect("post without maybes succeeds");
+    let own = support::post(&mut board, &host, None, end, 1, now).expect("live post succeeds");
     let removed = support::person("Zoya");
     let seat = support::join(&mut board, &removed, own, now).expect("join succeeds");
     board
@@ -1463,7 +1435,6 @@ fn maybes_are_limited_to_three_and_refused_where_a_seat_could_not_be_taken() {
     let by_host = board.say_maybe(own, host.id, now);
     let on_full = board.say_maybe(own, support::person("Tara").id, now);
     let by_removed = board.say_maybe(own, removed.id, now);
-    let where_off = board.say_maybe(without, support::person("Tara").id, now);
 
     // Assert
     assert_eq!(first_three, vec![true; 3], "up to three maybes are allowed");
@@ -1477,7 +1448,6 @@ fn maybes_are_limited_to_three_and_refused_where_a_seat_could_not_be_taken() {
     );
     assert!(on_full.is_err(), "a full sesh takes no maybes");
     assert!(by_removed.is_err(), "a removed person cannot say maybe");
-    assert!(where_off.is_err(), "a sesh without maybes refuses them");
 }
 
 #[test]
@@ -1491,10 +1461,9 @@ fn maybes_hear_only_about_cancelling_or_ending_early() {
     let on_live = support::person("Asha");
     let on_upcoming = support::person("Bina");
     let on_short = support::person("Chetan");
-    let live =
-        support::post_allowing_maybe(&mut board, &live_host, None, now.plus_mins(120), 3, now)
-            .expect("live post succeeds");
-    let upcoming = support::post_allowing_maybe(
+    let live = support::post(&mut board, &live_host, None, now.plus_mins(120), 3, now)
+        .expect("live post succeeds");
+    let upcoming = support::post(
         &mut board,
         &later_host,
         Some(now.plus_mins(60)),
@@ -1503,9 +1472,8 @@ fn maybes_hear_only_about_cancelling_or_ending_early() {
         now,
     )
     .expect("scheduled post succeeds");
-    let short =
-        support::post_allowing_maybe(&mut board, &short_host, None, now.plus_mins(20), 3, now)
-            .expect("short post succeeds");
+    let short = support::post(&mut board, &short_host, None, now.plus_mins(20), 3, now)
+        .expect("short post succeeds");
     board
         .say_maybe(live, on_live.id, now)
         .expect("maybe on live");

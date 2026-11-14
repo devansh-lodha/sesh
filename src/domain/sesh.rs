@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::code::ArrivalCode;
 use crate::domain::types::{
-    Description, EtaMinutes, FinderNote, FirstName, MaybePolicy, Place, SeatCapacity, SeatId,
-    SeshId, Timestamp, UserId,
+    Description, EtaMinutes, FinderNote, FirstName, Place, SeatCapacity, SeatId, SeshId, Timestamp,
+    UserId,
 };
 
 /// Grace period after scheduled start time for the host to check in (15 minutes).
@@ -174,9 +174,6 @@ pub struct Sesh {
     pub wrong_codes: BTreeMap<UserId, u8>,
     /// Optional active host presence prompt ("Still here?" or "Can't find host").
     pub pending_prompt: Option<HostPrompt>,
-    /// Whether people can say maybe to this sesh.
-    #[serde(default)]
-    pub maybe: MaybePolicy,
     /// When each person said maybe. A maybe holds no seat and carries no name; the host only
     /// ever sees how many there are. Deleted when it runs out, turns into a seat, is
     /// withdrawn, or the sesh ends.

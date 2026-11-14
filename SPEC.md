@@ -69,7 +69,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S43 | Signing out clears the display name and photo remembered on the device. | http_flows::signing_out_clears_the_name_and_photo_remembered_on_this_device |
 | S44 | The post form says the seat count is for others and does not include the host. | http_flows::post_form_says_the_seat_count_does_not_include_the_host |
 | S46 | An empty board says how to see joining: seshes appear there once someone posts, so ask a friend to post one. | http_flows::empty_board_explains_how_to_try_joining |
-| S47 | Maybe is off unless the host allows it when posting. | http_flows::maybe_is_offered_only_when_the_host_allows_it |
+| S47 | Anyone who could take a seat in a sesh can say maybe instead. | http_flows::maybe_is_offered_wherever_a_seat_could_be_taken |
 | S48 | A maybe holds no seat, and only the host sees how many maybes there are, never who. | domain_lifecycle::a_maybe_holds_no_seat_and_is_counted_for_the_host, http_flows::host_sees_how_many_said_maybe_but_not_who |
 | S49 | Taking a seat in a sesh clears that person's maybe on it, and Not anymore withdraws it. | domain_lifecycle::taking_a_seat_or_withdrawing_clears_the_maybe |
 | S50 | A maybe ends 30 minutes after it is said, or 30 minutes after the start for an upcoming sesh. | domain_lifecycle::a_maybe_runs_out_30_minutes_after_it_is_said_or_after_the_start |

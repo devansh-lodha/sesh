@@ -11,7 +11,7 @@ use crate::domain::sesh::{
 };
 use crate::domain::types::{
     DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
-    MaybePolicy, NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 
@@ -99,17 +99,9 @@ pub struct PostSeshInput {
     pub end_at: Timestamp,
     /// Seats offered: 1 to 20, or open to anyone.
     pub capacity: SeatCapacity,
-    /// Whether people can say maybe; off unless the host turns it on.
-    pub maybe: MaybePolicy,
 }
 
 impl PostSeshInput {
-    /// Sets whether people can say maybe to the new sesh.
-    #[must_use]
-    pub fn with_maybe(self, maybe: MaybePolicy) -> Self {
-        Self { maybe, ..self }
-    }
-
     /// Constructs a new `PostSeshInput`.
     #[must_use]
     #[expect(
@@ -135,7 +127,6 @@ impl PostSeshInput {
             start_at,
             end_at,
             capacity,
-            maybe: MaybePolicy::Off,
         }
     }
 }
@@ -544,7 +535,6 @@ impl BoardState {
             removed: BTreeSet::new(),
             wrong_codes: BTreeMap::new(),
             pending_prompt: None,
-            maybe: input.maybe,
             maybes: BTreeMap::new(),
         };
         drop(self.seshes.insert(id, sesh));
@@ -712,7 +702,7 @@ impl BoardState {
         ))
     }
 
-    /// Says maybe to a sesh whose host allows it. A maybe holds no seat; it only adds one to
+    /// Says maybe to a sesh. A maybe holds no seat; it only adds one to
     /// the count the host sees, and runs out on its own (see [`Sesh::maybe_ends_at`]).
     ///
     /// Maybes are refused wherever a seat could not be taken (the person's own sesh, a full
@@ -720,7 +710,7 @@ impl BoardState {
     ///
     /// # Errors
     ///
-    /// Returns [`AppError`] if the sesh is missing, does not take maybes, is the person's own,
+    /// Returns [`AppError`] if the sesh is missing, is the person's own,
     /// is full, they were removed from it, they already hold a seat in it, or they already
     /// have [`MAX_MAYBES_PER_PERSON`] maybes elsewhere.
     pub fn say_maybe(
@@ -737,11 +727,6 @@ impl BoardState {
         }
         if sesh.host_id == user_id {
             return Err(AppError::Conflict(String::from("this is your own sesh")));
-        }
-        if sesh.maybe == MaybePolicy::Off {
-            return Err(AppError::Conflict(String::from(
-                "this sesh doesn't take maybes",
-            )));
         }
         if sesh.removed.contains(&user_id) {
             return Err(AppError::Conflict(String::from(

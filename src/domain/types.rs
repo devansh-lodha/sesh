@@ -453,17 +453,6 @@ impl fmt::Display for EtaMinutes {
     }
 }
 
-/// Whether people can say maybe to a sesh. The host chooses when posting; off by default.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum MaybePolicy {
-    /// Only seats: people either take one or do nothing.
-    #[default]
-    Off,
-    /// People can say maybe. A maybe holds no seat; the host sees only how many there are.
-    Allowed,
-}
-
 /// Unix timestamp in seconds with IST (`UTC+05:30`) calendar helpers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Timestamp(u64);

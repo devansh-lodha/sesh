@@ -2,8 +2,8 @@
 
 use std::fmt::Write as _;
 
+use crate::domain::Timestamp;
 use crate::domain::types::MAX_SEATS;
-use crate::domain::{MaybePolicy, Timestamp};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, render_page, sentence_case,
 };
@@ -46,8 +46,6 @@ pub struct PostFormValues {
     pub end_time: String,
     /// `1` to `20`, or `open`.
     pub seats: String,
-    /// Whether people can say maybe; off unless ticked.
-    pub maybe: MaybePolicy,
 }
 
 impl PostFormValues {
@@ -69,7 +67,6 @@ impl PostFormValues {
                 .round_to_minutes(ROUND_TO_MINS)
                 .format_ist_time_input(),
             seats: String::from("3"),
-            maybe: MaybePolicy::Off,
         }
     }
 }
@@ -149,7 +146,6 @@ pub fn render_post_screen(
 <div class="field"><span class="field-label" id="until-label">Until</span><div class="segmented" role="radiogroup" aria-labelledby="until-label" data-until-options>{until}</div></div>
 <div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"{end_edited}></div>
 <div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you</span></div><select id="seats" name="seats" class="select" aria-describedby="seats-hint">{seats}</select></div>
-<div class="field field-row field-check"><label class="field-label" for="allow_maybe">Allow maybe<span class="field-hint">People can say they might come. A maybe holds no seat, and you see only how many.</span></label><input type="checkbox" id="allow_maybe" name="allow_maybe" value="1"{maybe_checked}></div>
 </div>
 <p class="footnote">Use a public spot, not a hostel room. Academic Block rooms follow the <a href="https://ims.iitgn.ac.in/" target="_blank" rel="noopener noreferrer">Room Booking System</a>.</p>
 <p class="footnote">Follow your course's collaboration rules and any lab rules.</p>
@@ -160,7 +156,6 @@ pub fn render_post_screen(
         finder = escape_html(&values.finder_note),
         now_checked = checked(values.start == StartChoice::Now),
         later_checked = checked(values.start == StartChoice::Later),
-        maybe_checked = checked(values.maybe == MaybePolicy::Allowed),
         start_at = escape_html(&values.start_at),
         // No `step`: Android pickers offer every minute, and a step check would refuse
         // them. The server rounds to 5 minutes instead.

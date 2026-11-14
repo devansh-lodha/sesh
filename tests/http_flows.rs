@@ -1635,60 +1635,55 @@ async fn empty_board_explains_how_to_try_joining() {
 }
 
 #[tokio::test]
-async fn maybe_is_offered_only_when_the_host_allows_it() {
+async fn maybe_is_offered_wherever_a_seat_could_be_taken() {
     // Arrange
     let app = support::test_app(RunMode::Development);
-    let plain_host = app.cookie("plain@iitgn.ac.in", "Kabir");
-    let maybe_host = app.cookie("maybe@iitgn.ac.in", "Tara");
+    let host = app.cookie("host@iitgn.ac.in", "Tara");
+    let full_host = app.cookie("full@iitgn.ac.in", "Kabir");
+    let taker = app.cookie("taker@iitgn.ac.in", "Ishaan");
     let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
-    let form = support::body_text(app.get("/post", Some(&plain_host)).await).await;
-    let plain = app.post_live_sesh(&plain_host, "Plain+sesh", 3).await;
-    let allowing = app
-        .post_sesh(&maybe_host, "description=Maybe+sesh&place=Amphitheatre&start_mode=now&until=120&seats=3&allow_maybe=1")
-        .await;
+    let form = support::body_text(app.get("/post", Some(&host)).await).await;
+    let open = app.post_live_sesh(&host, "Open+sesh", 3).await;
+    let full = app.post_live_sesh(&full_host, "Full+sesh", 1).await;
+    drop(
+        app.post(&format!("/sesh/{full}/join"), Some(&taker), "eta=5")
+            .await,
+    );
 
     // Act
-    let plain_page =
-        support::body_text(app.get(&format!("/sesh/{plain}"), Some(&viewer)).await).await;
+    let open_page =
+        support::body_text(app.get(&format!("/sesh/{open}"), Some(&viewer)).await).await;
+    let full_page =
+        support::body_text(app.get(&format!("/sesh/{full}"), Some(&viewer)).await).await;
     let refused = app
-        .post(&format!("/sesh/{plain}/maybe"), Some(&viewer), "")
+        .post(&format!("/sesh/{full}/maybe"), Some(&viewer), "")
         .await;
-    let allowing_page =
-        support::body_text(app.get(&format!("/sesh/{allowing}"), Some(&viewer)).await).await;
     let said = app
-        .post(&format!("/sesh/{allowing}/maybe"), Some(&viewer), "")
+        .post(&format!("/sesh/{open}/maybe"), Some(&viewer), "")
         .await;
-    let after =
-        support::body_text(app.get(&format!("/sesh/{allowing}"), Some(&viewer)).await).await;
+    let after = support::body_text(app.get(&format!("/sesh/{open}"), Some(&viewer)).await).await;
 
     // Assert
     assert!(
-        form.contains(r#"name="allow_maybe" value="1">"#),
-        "the post form offers Allow maybe, unticked"
+        !form.contains("allow_maybe"),
+        "posting asks nothing extra about maybes, so it stays two lines and one tap"
     );
     assert!(
-        !plain_page.contains(&format!(r#"action="/sesh/{plain}/maybe""#)),
-        "a sesh posted without maybes offers no Maybe button"
+        open_page.contains(&format!(r#"action="/sesh/{open}/maybe""#)),
+        "a sesh with a free seat offers Maybe"
+    );
+    assert!(
+        !full_page.contains(&format!(r#"action="/sesh/{full}/maybe""#)),
+        "a full sesh offers no Maybe, since no seat could be taken"
     );
     assert_eq!(
         support::location(&refused),
-        format!("/sesh/{plain}"),
-        "a forced maybe on that sesh is refused and returns to its page"
-    );
-    assert!(
-        app.state
-            .with_board(|board| board.get_sesh(plain).map(|s| s.maybes.len()))
-            .expect("lock ok")
-            == Some(0),
-        "the refused maybe is not recorded"
-    );
-    assert!(
-        allowing_page.contains(&format!(r#"action="/sesh/{allowing}/maybe""#)),
-        "a sesh whose host allowed maybes offers the Maybe button"
+        format!("/sesh/{full}"),
+        "a forced maybe on a full sesh is refused and returns to its page"
     );
     assert_eq!(
         support::location(&said),
-        format!("/sesh/{allowing}"),
+        format!("/sesh/{open}"),
         "saying maybe returns to the sesh page"
     );
     assert!(
@@ -1708,7 +1703,7 @@ async fn host_sees_how_many_said_maybe_but_not_who() {
     let sesh_id = app
         .post_sesh(
             &host,
-            "description=Chess&place=Library&start_mode=now&until=120&seats=2&allow_maybe=1",
+            "description=Chess&place=Library&start_mode=now&until=120&seats=2",
         )
         .await;
     for cookie in [&first, &second] {

@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::{ArrivalCode, HostPrompt, MaybePolicy, SeatId, SeatStatus, Sesh, Timestamp};
+use crate::domain::{ArrivalCode, HostPrompt, SeatId, SeatStatus, Sesh, Timestamp};
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page,
@@ -203,13 +203,13 @@ fn render_people(html: &mut String, sesh: &Sesh, now: Timestamp) {
     } else {
         render_seat_list(html, sesh);
     }
-    if sesh.maybe == MaybePolicy::Allowed {
+    let maybes = sesh.maybe_count(now);
+    if maybes > 0 {
         // A count only: who said maybe stays private until they take a seat.
-        let line = match sesh.maybe_count(now) {
-            0 => String::from("No maybes yet."),
-            n => format!("{n} said maybe. Maybes don't hold seats."),
-        };
-        let _ = write!(html, r#"<p class="secondary section-note">{line}</p>"#);
+        let _ = write!(
+            html,
+            r#"<p class="secondary section-note">{maybes} said maybe. Maybes don't hold seats.</p>"#
+        );
     }
     html.push_str("</section>");
 }

@@ -19,7 +19,7 @@ use tower_http::trace::TraceLayer;
 use crate::config::RunMode;
 use crate::domain::{
     ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
-    MaybePolicy, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
 use crate::http::auth::{AuthSession, SignInFlow};
@@ -221,9 +221,6 @@ struct PostSeshForm {
     end_time: String,
     #[serde(default)]
     seats: String,
-    /// `1` when Allow maybe is ticked; an unticked box sends nothing.
-    #[serde(default)]
-    allow_maybe: String,
 }
 
 impl PostSeshForm {
@@ -251,11 +248,6 @@ impl PostSeshForm {
             until: or_default(self.until, defaults.until),
             end_time: or_default(self.end_time, defaults.end_time),
             seats: or_default(self.seats, defaults.seats),
-            maybe: if self.allow_maybe.trim() == "1" {
-                MaybePolicy::Allowed
-            } else {
-                MaybePolicy::Off
-            },
         }
     }
 }
@@ -929,8 +921,7 @@ fn parse_post(
         start_at,
         end_at,
         capacity,
-    )
-    .with_maybe(values.maybe))
+    ))
 }
 
 async fn post_create_sesh(
@@ -1015,15 +1006,12 @@ async fn get_sesh_detail(
                 }
             };
             // Maybe is offered only where a seat could be taken now, matching the board's rules.
-            let maybe = match (sesh.maybe, sesh.maybe_of(user_id, now), join) {
-                (MaybePolicy::Allowed, Some(ends_at), _) => MaybeState::Said { ends_at },
-                (MaybePolicy::Allowed, None, JoinState::Open { .. }) => MaybeState::Available,
-                (MaybePolicy::Off, ..)
-                | (
-                    MaybePolicy::Allowed,
-                    None,
-                    JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. },
-                ) => MaybeState::NotOffered,
+            let maybe = match (sesh.maybe_of(user_id, now), join) {
+                (Some(ends_at), _) => MaybeState::Said { ends_at },
+                (None, JoinState::Open { .. }) => MaybeState::Available,
+                (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
+                    MaybeState::NotOffered
+                }
             };
             Html(views::detail::render_detail_screen(&DetailView {
                 ctx: PageContext::new(now, version, &notices)
