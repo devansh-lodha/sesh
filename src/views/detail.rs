@@ -23,6 +23,8 @@ pub enum JoinState<'a> {
     },
     /// Every seat is held.
     Full,
+    /// The seats that can be saved before check-in are taken; the rest open at check-in.
+    OpensAtCheckIn,
     /// The host removed the viewer from this sesh.
     Removed,
     /// The viewer is hosting a live sesh of their own.
@@ -167,7 +169,12 @@ fn seat_summary(sesh: &Sesh) -> String {
         }
         dots.push_str("</span>");
     }
-    format!(r#"<span class="seat-meter">{dots}<span>{free} of {limit} left</span></span>"#)
+    let words = if free == 0 {
+        String::from("Full")
+    } else {
+        format!("Room for {free} more")
+    };
+    format!(r#"<span class="seat-meter">{dots}<span>{words}</span></span>"#)
 }
 
 /// The Maybe button, or the viewer's maybe with Not anymore. A maybe holds no seat, and the
@@ -215,9 +222,9 @@ fn render_action(view: &DetailView<'_>) -> String {
             }
             let (heading, note) = if sesh.is_scheduled() {
                 (
-                    "Reserve a seat (how soon after start you'll arrive)",
+                    "Save me a seat",
                     format!(
-                        "Tapping reserves your seat and shows you the host's first name. Once they check in, you have 15 minutes to get there.{switch_note}"
+                        "Pick how soon after the start you'll get there. Saving a seat shows you the host's first name, and once they check in you have 15 minutes to arrive.{switch_note}"
                     ),
                 )
             } else {
@@ -234,6 +241,9 @@ fn render_action(view: &DetailView<'_>) -> String {
         }
         JoinState::Full => format!(
             r#"<p class="callout">Every seat is taken. If someone leaves, a seat opens up here.</p>{calendar}"#
+        ),
+        JoinState::OpensAtCheckIn => format!(
+            r#"<p class="callout">The seats saved ahead are taken. The rest open when the host checks in, for whoever is there.</p>{calendar}"#
         ),
         JoinState::Removed => String::from(
             r#"<p class="callout">The host removed you from this sesh, so you can't rejoin it.</p>"#,

@@ -706,6 +706,50 @@ async fn five_wrong_codes_lock_entry_even_for_the_right_code() {
 }
 
 #[tokio::test]
+async fn upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let saver = app.cookie("saver@iitgn.ac.in", "Asha");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
+    let start = Timestamp::now().plus_mins(180).format_ist_datetime_local();
+    let body = format!(
+        "description=Chess+openings&place=Library&start_mode=later&start_at={start}&until=60&seats=2"
+    );
+    let sesh_id = app.post_sesh(&host, &body).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&saver), "eta=5")
+            .await,
+    );
+
+    // Act
+    let page = support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&viewer)).await).await;
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let refused = app
+        .post(&format!("/sesh/{sesh_id}/join"), Some(&viewer), "eta=5")
+        .await;
+
+    // Assert
+    assert!(
+        page.contains("The rest open when the host checks in"),
+        "the sesh page says why its other seat cannot be saved yet"
+    );
+    assert!(
+        !page.contains(&format!(r#"action="/sesh/{sesh_id}/join""#)),
+        "there is nothing to tap until check-in"
+    );
+    assert!(
+        board.contains("At check-in"),
+        "the board says the remaining seat opens at check-in"
+    );
+    assert_eq!(
+        support::location(&refused),
+        format!("/sesh/{sesh_id}"),
+        "a forced save is refused and returns to the sesh"
+    );
+}
+
+#[tokio::test]
 async fn early_check_in_is_refused_with_a_reason() {
     // Arrange
     let app = support::test_app(RunMode::Development);
@@ -890,32 +934,31 @@ async fn google_sign_in_is_hidden_until_configured() {
 }
 
 #[tokio::test]
-async fn appearance_choice_is_remembered_and_rendered_on_first_paint() {
+async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let user = app.cookie("student@iitgn.ac.in", "Riya");
 
     // Act
-    let dark = app.post("/you/theme", Some(&user), "theme=dark").await;
-    let theme = support::set_cookie(&dark, "sesh_theme");
+    let first_visit = support::body_text(app.get("/", Some(&user)).await).await;
+    let light = app.post("/you/theme", Some(&user), "theme=light").await;
+    let theme = support::set_cookie(&light, "sesh_theme");
     let page = support::body_text(app.get("/", Some(&format!("{user}; {theme}"))).await).await;
-    let automatic = app.post("/you/theme", Some(&user), "theme=system").await;
-    let cleared = automatic
-        .headers()
-        .get(header::SET_COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
+    let you = support::body_text(app.get("/you", Some(&format!("{user}; {theme}"))).await).await;
 
     // Assert
-    assert_eq!(theme, "sesh_theme=dark", "the choice is kept in a cookie");
     assert!(
-        page.contains(r#"<html lang="en" data-theme="dark">"#),
+        first_visit.contains(r#"<html lang="en" data-theme="dark">"#),
+        "a first visit starts dark on every device"
+    );
+    assert_eq!(theme, "sesh_theme=light", "the choice is kept in a cookie");
+    assert!(
+        page.contains(r#"<html lang="en" data-theme="light">"#),
         "the server renders the chosen appearance, so pages never flash the other one"
     );
     assert!(
-        cleared.contains("Max-Age=0"),
-        "Automatic forgets the choice and follows the phone again"
+        you.contains(r#"value="light" checked"#) && !you.contains("Automatic"),
+        "the choice is Light or Dark, with no third option that follows the phone"
     );
 }
 
@@ -1655,7 +1698,7 @@ async fn post_form_says_the_seat_count_does_not_include_the_host() {
 
     // Assert
     assert!(
-        html.contains("Seats for others") && html.contains("Not counting you"),
+        html.contains(r#"for="seats">Room for</label>"#) && html.contains("Not counting you"),
         "a first-time poster can tell from the form alone that the host is not one of the seats"
     );
 }
@@ -1776,7 +1819,7 @@ async fn host_sees_how_many_said_maybe_but_not_who() {
         "the host never sees who said maybe"
     );
     assert!(
-        public.contains("2 of 2 left"),
+        public.contains("Room for 2 more"),
         "maybes hold no seats, so both seats are still free"
     );
     assert!(

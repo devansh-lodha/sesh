@@ -41,7 +41,7 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
     let tries_left = sesh.code_tries_left(seat.user_id);
     let code_section = if sesh.is_scheduled() {
         format!(
-            r#"<p class="callout">Your seat is reserved. Once {host} checks in at the spot, the arrival code box will appear here automatically.</p><div class="section">{}</div>"#,
+            r#"<p class="callout">Your seat is saved. Once {host} checks in at the spot, your arrival code box appears here.</p><div class="section">{}</div>"#,
             calendar_action_link(sesh, "button button-glass button-large")
         )
     } else if tries_left == 0 {
@@ -79,14 +79,14 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
     };
     let cancel = confirmed_action(
         &format!("/sesh/{id}/leave"),
-        "Cancel seat",
+        "Can't make it",
         "Give up your seat? Someone else can take it.",
         "button button-plain destructive",
     );
 
     let hold_banner = if sesh.is_scheduled() {
         format!(
-            r#"<div class="hold"><span class="hold-label">{clock}Seat reserved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
+            r#"<div class="hold"><span class="hold-label">{clock}Seat saved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
             clock = icon("clock"),
             day = sesh.start_at.format_ist_day(view.ctx.now),
             start = time_tag(sesh.start_at),

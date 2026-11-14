@@ -60,8 +60,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     };
     let _ = write!(
         html,
-        r#"<section class="section"><h2 class="section-title">Appearance</h2><form method="post" action="/you/theme" data-autosave><div class="segmented" role="radiogroup" aria-label="Appearance"><input class="segment-input" type="radio" id="theme-system" name="theme" value="system"{s}><label class="segment" for="theme-system">Automatic</label><input class="segment-input" type="radio" id="theme-light" name="theme" value="light"{l}><label class="segment" for="theme-light">Light</label><input class="segment-input" type="radio" id="theme-dark" name="theme" value="dark"{d}><label class="segment" for="theme-dark">Dark</label></div><noscript><button class="button button-glass button-small" type="submit">Save</button></noscript></form></section>"#,
-        s = checked(Theme::System),
+        r#"<section class="section"><h2 class="section-title">Appearance</h2><form method="post" action="/you/theme" data-autosave><div class="segmented" role="radiogroup" aria-label="Appearance"><input class="segment-input" type="radio" id="theme-light" name="theme" value="light"{l}><label class="segment" for="theme-light">Light</label><input class="segment-input" type="radio" id="theme-dark" name="theme" value="dark"{d}><label class="segment" for="theme-dark">Dark</label></div><noscript><button class="button button-glass button-small" type="submit">Save</button></noscript></form></section>"#,
         l = checked(Theme::Light),
         d = checked(Theme::Dark),
     );
@@ -152,7 +151,7 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
             SeatStatus::OnTheWay { .. } if sesh.is_scheduled() => (
                 format!("/sesh/{}/on-the-way", sesh.id),
                 format!(
-                    "Seat reserved, starts {} at {}",
+                    "Seat saved, starts {} at {}",
                     sesh.start_at.format_ist_day(now),
                     time_tag(sesh.start_at)
                 ),

@@ -375,24 +375,12 @@
   }
 
   function applyTheme(theme) {
-    root.setAttribute("data-theme", theme);
+    var dark = theme !== "light";
+    root.setAttribute("data-theme", dark ? "dark" : "light");
     var scheme = document.querySelector('meta[name="color-scheme"]');
-    if (scheme) scheme.setAttribute("content", theme === "system" ? "light dark" : theme);
-    var old = document.querySelectorAll('meta[name="theme-color"]');
-    for (var i = 0; i < old.length; i++) old[i].remove();
-    var add = function (color, media) {
-      var meta = document.createElement("meta");
-      meta.name = "theme-color";
-      meta.content = color;
-      if (media) meta.media = media;
-      document.head.appendChild(meta);
-    };
-    if (theme === "light") add("#f2f2f7");
-    else if (theme === "dark") add("#000000");
-    else {
-      add("#f2f2f7", "(prefers-color-scheme: light)");
-      add("#000000", "(prefers-color-scheme: dark)");
-    }
+    if (scheme) scheme.setAttribute("content", dark ? "dark" : "light");
+    var color = document.querySelector('meta[name="theme-color"]');
+    if (color) color.setAttribute("content", dark ? "#000000" : "#f2f2f7");
   }
 
   function toast(text) {

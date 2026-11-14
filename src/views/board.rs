@@ -172,7 +172,7 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
                 "activity-live",
                 format!("/sesh/{}/on-the-way", sesh.id),
                 "clock",
-                format!("Seat reserved for {desc}"),
+                format!("Seat saved for {desc}"),
                 format!(
                     "{} at {}",
                     sesh.start_at.format_ist_day(now),
@@ -237,7 +237,7 @@ fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
     } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
         String::from(r#"<span class="pill pill-own">Your seat</span>"#)
     } else {
-        seats_pill(sesh.seats_left())
+        seats_pill(sesh)
     };
     let late = if sesh.is_late_night() {
         format!(
@@ -264,7 +264,7 @@ fn render_upcoming_row(out: &mut String, sesh: &Sesh, user_id: UserId, now: Time
     } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
         String::from(r#"<span class="pill pill-own">Your seat</span>"#)
     } else {
-        seats_pill(sesh.seats_left())
+        seats_pill(sesh)
     };
     let late = if sesh.is_late_night() {
         format!(

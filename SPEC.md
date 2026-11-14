@@ -55,13 +55,13 @@ One checkable promise per row. A statement is done when every test named beside 
 | S29 | An upcoming sesh exports to the phone's calendar with a reminder 10 minutes before. | http_flows::upcoming_sesh_can_be_added_to_a_calendar |
 | S30 | A host can extend by any amount up to 12 hours at a time or set an exact end time. | domain_lifecycle::extend_sesh_accepts_any_amount_up_to_12_hours, domain_lifecycle::set_end_time_moves_the_end_for_the_host_only, http_flows::host_sets_an_exact_end_time_on_a_five_minute_boundary |
 | S31 | Quick end choices land on a quarter hour, and typed times on 5 minutes. | http_flows::quick_ends_land_on_a_quarter_hour_and_typed_times_on_five_minutes, domain_lifecycle::times_round_to_the_nearest_step_and_clock_times_mean_the_next_one |
-| S32 | The chosen appearance renders on first paint, with no flash of the other theme. | http_flows::appearance_choice_is_remembered_and_rendered_on_first_paint |
+| S32 | Sesh starts dark, a Light or Dark choice is remembered, and the chosen appearance renders on first paint with no flash of the other. | http_flows::appearance_starts_dark_and_a_choice_renders_on_first_paint |
 | S33 | A restart keeps live seshes and seats. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting, restart::failed_start_keeps_the_saved_board_for_the_next_start |
 | S34 | The board saved across a restart is deleted once read, and ignored if older than 15 minutes. | restart::saved_board_comes_back_after_a_restart_and_ids_keep_counting, restart::stale_or_unreadable_saves_are_discarded_and_deleted |
 | S35 | Thousands of random actions never overfill a sesh, give anyone two seats, overlap one host's seshes, or let a removed person back in, and a save and restore changes nothing. | invariants::random_actions_never_break_the_boards_promises |
 | S36 | Leaving and rejoining a sesh never brings fresh code tries. | domain_lifecycle::leaving_and_rejoining_does_not_reset_the_code_tries |
 | S37 | Arrival is confirmed, and Can't find host reported, only after the host checks in. | domain_lifecycle::arrival_and_cant_find_host_wait_for_the_host_to_check_in |
-| S38 | A person can have at most 10 seshes on the board at once. | domain_lifecycle::an_eleventh_sesh_on_the_board_is_refused |
+| S38 | A person can have at most 3 seshes on the board at once. | domain_lifecycle::a_fourth_sesh_on_the_board_is_refused |
 | S39 | A post that fails says why and keeps everything typed, including a custom end time. | http_flows::failed_post_keeps_a_custom_end_time_instead_of_resetting_it |
 | S40 | Feedback reaches the team without the sender's name, Sesh keeps no copy, and a note that cannot be sent stays in the box. | http_flows::feedback_reaches_the_team_without_a_name_and_is_not_kept, http_flows::feedback_that_cannot_be_sent_keeps_the_note_and_says_why, http_flows::feedback_box_is_hidden_when_there_is_nowhere_to_send_it |
 | S41 | Live updates are sent only to signed-in people. | http_flows::live_updates_are_refused_to_people_who_are_signed_out |
@@ -80,6 +80,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S60 | An arrival code never changes because someone else arrives or leaves. | domain_lifecycle::arrival_codes_never_shift_when_someone_else_arrives_or_leaves |
 | S61 | One person can send at most five feedback notes an hour, and each note carries a secret the feedback sheet checks. | http_flows::feedback_is_limited_to_five_notes_an_hour_and_carries_the_sheet_secret |
 | S62 | After a restart with no saved board, new seshes never take an earlier sesh's id, so an old link never opens someone else's sesh. | restart::start_without_a_saved_board_never_reuses_an_earlier_sesh_id |
+| S63 | Before the host checks in, at most half the seats (rounded up) can be saved; the rest open at check-in for whoever is there. | domain_lifecycle::only_half_the_seats_can_be_saved_before_the_host_checks_in, http_flows::upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in |
 
 ## Measured by hand, not yet a statement
 

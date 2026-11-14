@@ -119,10 +119,7 @@ fn render_badge(html: &mut String, view: &HostView<'_>) {
     } else if sesh.is_full() {
         ("badge-full", format!("{}Full", icon("square")))
     } else {
-        let seats = match sesh.seats_left() {
-            1 => String::from("1 seat left"),
-            n => format!("{n} seats left"),
-        };
+        let seats = format!("room for {} more", sesh.seats_left());
         (
             "badge-live",
             format!("{}Live &middot; {seats}", icon("dot")),
@@ -222,7 +219,7 @@ fn render_seat_list(html: &mut String, sesh: &Sesh) {
         let seat_id = seat.id;
         let (sub, arrive_button) = match seat.status {
             SeatStatus::OnTheWay { eta, .. } if sesh.is_scheduled() => (
-                format!("Reserved &middot; {eta} after start"),
+                format!("Saved a seat &middot; {eta} after start"),
                 String::new(),
             ),
             SeatStatus::OnTheWay {

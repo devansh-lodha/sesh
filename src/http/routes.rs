@@ -43,7 +43,7 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; st
 /// Cookie remembering that this browser has seen the "How Sesh works" screen.
 const WELCOMED_COOKIE: &str = "sesh_welcomed";
 
-/// Cookie remembering a light or dark appearance choice; absent means "follow the system".
+/// Cookie remembering a Light or Dark appearance choice; absent means the dark start.
 const THEME_COOKIE: &str = "sesh_theme";
 
 /// Longest stretch a host can extend by, or a sesh can last from a quick choice (12 hours).
@@ -377,7 +377,7 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// The appearance this browser chose, or "follow the system".
 fn theme_of(headers: &HeaderMap) -> Theme {
-    cookie_value(headers, THEME_COOKIE).map_or(Theme::System, Theme::from_choice)
+    cookie_value(headers, THEME_COOKIE).map_or_else(Theme::default, Theme::from_choice)
 }
 
 fn sign_in_options(state: &AppState) -> SignInOptions {
@@ -609,13 +609,8 @@ async fn post_theme(
 ) -> Response {
     let mode = state.config().mode;
     let theme = Theme::from_choice(&form.theme);
-    let max_age: u32 = if theme == Theme::System {
-        0
-    } else {
-        31_536_000
-    };
     let cookie = format!(
-        "{THEME_COOKIE}={}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{}",
+        "{THEME_COOKIE}={}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{}",
         theme.as_str(),
         auth::secure_attribute(mode)
     );
@@ -1014,6 +1009,8 @@ async fn get_sesh_detail(
                 JoinState::HostingLive { hosted }
             } else if sesh.is_full() {
                 JoinState::Full
+            } else if sesh.seats_free_now() == 0 {
+                JoinState::OpensAtCheckIn
             } else {
                 JoinState::Open {
                     switching_from: board.seat_held_by(user_id).map(|(held, _)| held),
@@ -1022,7 +1019,7 @@ async fn get_sesh_detail(
             // Maybe is offered only where a seat could be taken now, matching the board's rules.
             let maybe = match (sesh.maybe_of(user_id, now), join) {
                 (Some(ends_at), _) => MaybeState::Said { ends_at },
-                (None, JoinState::Open { .. }) => MaybeState::Available,
+                (None, JoinState::Open { .. } | JoinState::OpensAtCheckIn) => MaybeState::Available,
                 (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
                     MaybeState::NotOffered
                 }

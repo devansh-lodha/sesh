@@ -212,6 +212,28 @@ impl Sesh {
         self.seats.len() >= self.capacity.as_usize()
     }
 
+    /// Returns how many seats can be saved before the host checks in: half, rounded up.
+    ///
+    /// The rest open at check-in for whoever is there, so a link shared in a group chat
+    /// cannot fill a sesh before anyone walking past has seen it.
+    #[must_use]
+    pub const fn seats_saved_ahead_limit(&self) -> u8 {
+        self.capacity.get().div_ceil(2)
+    }
+
+    /// Returns how many seats someone could take right now. Before check-in that is only
+    /// the seats still open to saving ahead.
+    #[must_use]
+    pub fn seats_free_now(&self) -> u8 {
+        let left = self.seats_left();
+        if self.is_scheduled() {
+            let taken = u8::try_from(self.seats.len()).unwrap_or(u8::MAX);
+            left.min(self.seats_saved_ahead_limit().saturating_sub(taken))
+        } else {
+            left
+        }
+    }
+
     /// Returns how many code entries `user_id` has left in this sesh before code entry locks.
     #[must_use]
     pub fn code_tries_left(&self, user_id: UserId) -> u8 {

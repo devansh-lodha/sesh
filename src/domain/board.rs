@@ -25,8 +25,8 @@ const MAX_SESH_DURATION_SECS: u64 = 43_200;
 const PAST_START_GRACE_SECS: u64 = 300;
 
 /// Most seshes one person can have on the board at once, live and upcoming together: enough
-/// for a sesh every day of the week, too few for one account to fill the board.
-const MAX_SESHES_PER_HOST: usize = 10;
+/// to plan a few days ahead, too few for one person or club to fill the board.
+const MAX_SESHES_PER_HOST: usize = 3;
 
 /// Most seshes one person can say maybe to at once: room to weigh a few options, too few
 /// to inflate every host's count.
@@ -483,14 +483,14 @@ impl BoardState {
 
     /// Posts a new sesh, live now or scheduled up to 7 days ahead.
     ///
-    /// A host may have up to 10 seshes on the board as long as their times never overlap.
+    /// A host may have up to 3 seshes on the board as long as their times never overlap.
     /// Going live now releases any seat the host holds elsewhere, since they are at their
     /// own table.
     ///
     /// # Errors
     ///
     /// Returns [`AppError::Validation`] if the times are invalid, or [`AppError::Conflict`]
-    /// if the host already has 10 seshes on the board or the new one overlaps another.
+    /// if the host already has 3 seshes on the board or the new one overlaps another.
     pub fn post_sesh(
         &mut self,
         input: PostSeshInput,
@@ -717,6 +717,11 @@ impl BoardState {
         }
         if sesh.is_full() {
             return Err(AppError::Conflict(String::from("this sesh is full")));
+        }
+        if sesh.seats_free_now() == 0 {
+            return Err(AppError::Conflict(String::from(
+                "the rest of the seats open when the host checks in",
+            )));
         }
         if self.live_sesh_hosted_by(user_id).is_some() {
             return Err(AppError::Conflict(String::from(

@@ -1209,9 +1209,74 @@ fn checking_in_early_never_overlaps_a_sesh_still_running() {
 }
 
 #[test]
-fn an_eleventh_sesh_on_the_board_is_refused() {
+fn only_half_the_seats_can_be_saved_before_the_host_checks_in() {
     // Arrange
-    const CAP: u64 = 10;
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let start_at = now.plus_mins(60);
+    let host = support::person("Host");
+    let sesh_id = support::post(
+        &mut board,
+        &host,
+        Some(start_at),
+        start_at.plus_mins(60),
+        5,
+        now,
+    )
+    .expect("post succeeds");
+    let solo_id = support::post(
+        &mut board,
+        &support::person("Solo"),
+        Some(start_at),
+        start_at.plus_mins(60),
+        1,
+        now,
+    )
+    .expect("post succeeds");
+    let ahead = ["Asha", "Bilal", "Chen"].map(support::person);
+    let walk_ins = ["Dev", "Esha"].map(support::person);
+
+    // Act
+    let mut saved = Vec::new();
+    for person in &ahead {
+        saved.push(support::join(&mut board, person, sesh_id, now).is_ok());
+    }
+    let fourth_ahead = support::join(&mut board, &walk_ins[0], sesh_id, now);
+    let solo = support::join(&mut board, &support::person("Fatima"), solo_id, now);
+    let place = Place::try_new("AB 7/103").expect("valid place");
+    board
+        .check_in_sesh(sesh_id, host.id, place, start_at)
+        .expect("the host checks in");
+    let mut after_check_in = Vec::new();
+    for person in &walk_ins {
+        after_check_in.push(support::join(&mut board, person, sesh_id, start_at).is_ok());
+    }
+
+    // Assert
+    assert_eq!(
+        saved,
+        vec![true; 3],
+        "half the seats, rounded up, can be saved before the host checks in"
+    );
+    assert!(
+        fourth_ahead.is_err(),
+        "the rest stay free until check-in, for whoever is there"
+    );
+    assert!(
+        solo.is_ok(),
+        "a one-seat sesh can still have its seat saved, since half rounds up"
+    );
+    assert_eq!(
+        after_check_in,
+        vec![true; 2],
+        "once the host checks in, the remaining seats open to anyone"
+    );
+}
+
+#[test]
+fn a_fourth_sesh_on_the_board_is_refused() {
+    // Arrange
+    const CAP: u64 = 3;
     let mut board = BoardState::new(TEST_SECRET);
     let now = Timestamp::from_secs(MINUTE_START);
     let host = support::person("Host");
@@ -1220,17 +1285,17 @@ fn an_eleventh_sesh_on_the_board_is_refused() {
         let start = now.plus_mins(slot * 60);
         let start_at = (slot > 0).then_some(start);
         let id = support::post(&mut board, &host, start_at, start.plus_mins(30), 2, now)
-            .expect("ten seshes at different times are allowed");
+            .expect("three seshes at different times are allowed");
         first.get_or_insert(id);
     }
-    let eleventh_start = now.plus_mins(CAP * 60);
+    let fourth_start = now.plus_mins(CAP * 60);
 
     // Act
-    let eleventh = support::post(
+    let fourth = support::post(
         &mut board,
         &host,
-        Some(eleventh_start),
-        eleventh_start.plus_mins(30),
+        Some(fourth_start),
+        fourth_start.plus_mins(30),
         2,
         now,
     );
@@ -1240,16 +1305,16 @@ fn an_eleventh_sesh_on_the_board_is_refused() {
     let after_ending_one = support::post(
         &mut board,
         &host,
-        Some(eleventh_start),
-        eleventh_start.plus_mins(30),
+        Some(fourth_start),
+        fourth_start.plus_mins(30),
         2,
         now,
     );
 
     // Assert
     assert!(
-        eleventh.is_err(),
-        "one person can have at most 10 seshes on the board at once"
+        fourth.is_err(),
+        "one person can have at most 3 seshes on the board at once"
     );
     assert!(
         after_ending_one.is_ok(),

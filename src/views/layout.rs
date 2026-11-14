@@ -7,27 +7,26 @@ use axum::http::StatusCode;
 use crate::domain::{Notice, Sesh, SeshId, Timestamp};
 use crate::views::assets;
 
-/// The person's appearance choice, remembered in a cookie.
+/// The person's appearance choice, remembered in a cookie. Sesh starts dark and switches
+/// only when the person chooses, so every page renders the same way on every device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Theme {
-    /// Follow the phone's light or dark setting.
-    #[default]
-    System,
-    /// Always light.
+    /// Light surfaces.
     Light,
-    /// Always dark.
+    /// Dark surfaces, the starting choice.
+    #[default]
     Dark,
 }
 
 impl Theme {
-    /// Reads a stored choice; anything unknown means "follow the system".
+    /// Reads a stored choice; anything else means the dark start.
     #[must_use]
     pub fn from_choice(value: &str) -> Self {
-        match value.trim() {
-            "light" => Self::Light,
-            "dark" => Self::Dark,
-            _ => Self::System,
+        if value.trim() == "light" {
+            Self::Light
+        } else {
+            Self::Dark
         }
     }
 
@@ -35,7 +34,6 @@ impl Theme {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::System => "system",
             Self::Light => "light",
             Self::Dark => "dark",
         }
@@ -59,14 +57,14 @@ pub struct PageContext<'a> {
 }
 
 impl<'a> PageContext<'a> {
-    /// Creates a page context that follows the system appearance.
+    /// Creates a page context with the dark start.
     #[must_use]
     pub const fn new(now: Timestamp, version: u64, notices: &'a [Notice]) -> Self {
         Self {
             now,
             version,
             notices,
-            theme: Theme::System,
+            theme: Theme::Dark,
             avatar_url: None,
         }
     }
@@ -245,13 +243,19 @@ pub fn time_tag(at: Timestamp) -> String {
     )
 }
 
-/// Renders the seat count for a board row: how many are left, full, or nothing for an
-/// open sesh. Text carries the meaning; the pill shape only groups it.
+/// Renders the seat count for a board row.
+///
+/// It says how many more can join right now, that the sesh is full, or, for an upcoming
+/// sesh whose seats saved ahead are taken, that the rest open at check-in. Text carries the
+/// meaning; the pill shape only groups it.
 #[must_use]
-pub fn seats_pill(free: u8) -> String {
-    match free {
-        0 => String::from(r#"<span class="pill pill-full">Full</span>"#),
-        left => format!(r#"<span class="pill">{left} left</span>"#),
+pub fn seats_pill(sesh: &Sesh) -> String {
+    if sesh.is_full() {
+        return String::from(r#"<span class="pill pill-full">Full</span>"#);
+    }
+    match sesh.seats_free_now() {
+        0 => String::from(r#"<span class="pill">At check-in</span>"#),
+        free => format!(r#"<span class="pill">Room for {free}</span>"#),
     }
 }
 
@@ -289,18 +293,9 @@ pub fn render_page(page: &Page<'_>) -> String {
         Live::Board => String::from(r#" data-live="board""#),
         Live::Sesh(id) => format!(r#" data-live="sesh:{id}""#),
     };
-    let theme_colors = match theme {
-        Theme::System => String::from(
-            r##"<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">"##,
-        ),
-        Theme::Light => String::from(r##"<meta name="theme-color" content="#f2f2f7">"##),
-        Theme::Dark => String::from(r##"<meta name="theme-color" content="#000000">"##),
-    };
-    let color_scheme = match theme {
-        Theme::System => "light dark",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
+    let (theme_color, color_scheme) = match theme {
+        Theme::Light => ("#f2f2f7", "light"),
+        Theme::Dark => ("#000000", "dark"),
     };
     let chrome_class = match page.chrome {
         Chrome::Home => "chrome-home",
@@ -324,7 +319,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="{color_scheme}">
-{theme_colors}
+<meta name="theme-color" content="{theme_color}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sesh">
