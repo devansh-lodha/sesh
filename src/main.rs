@@ -6,9 +6,9 @@ use std::process::ExitCode;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use cs437_saab_hack::config::RunMode;
-use cs437_saab_hack::domain::Timestamp;
-use cs437_saab_hack::{AppConfig, AppState, server, state};
+use sesh::config::RunMode;
+use sesh::domain::Timestamp;
+use sesh::{AppConfig, AppState, server, state};
 
 #[tokio::main]
 async fn main() -> ExitCode {

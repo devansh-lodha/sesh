@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
-use cs437_saab_hack::domain::{
+use sesh::domain::{
     Description, EtaMinutes, FirstName, Place, PostSeshInput, SeatCapacity, SeshId, Timestamp,
     UserId,
 };
-use cs437_saab_hack::{AppConfig, AppState, server, state};
+use sesh::{AppConfig, AppState, server, state};
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]
@@ -18,10 +18,10 @@ use cs437_saab_hack::{AppConfig, AppState, server, state};
 mod support {
     use std::path::{Path, PathBuf};
 
-    use cs437_saab_hack::domain::{
+    use sesh::domain::{
         Description, FirstName, Place, PostSeshInput, SeatCapacity, SeshId, Timestamp, UserId,
     };
-    use cs437_saab_hack::{AppConfig, AppState};
+    use sesh::{AppConfig, AppState};
 
     /// A scratch directory under `target/` that is removed when the test ends, pass or fail.
     pub(crate) struct ScratchDir(PathBuf);
@@ -78,7 +78,7 @@ mod support {
         use std::process::{Command, Stdio};
         use std::time::{Duration, Instant};
 
-        let mut command = Command::new(env!("CARGO_BIN_EXE_cs437-saab-hack"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sesh"));
         command
             .env_clear()
             .stdin(Stdio::null())
@@ -280,10 +280,9 @@ fn snapshot_reads_back_exactly_what_was_saved() {
 
     // Act
     let json = serde_json::to_string(&snapshot).expect("snapshots serialize");
-    let parsed: cs437_saab_hack::domain::BoardSnapshot =
-        serde_json::from_str(&json).expect("snapshots parse");
+    let parsed: sesh::domain::BoardSnapshot = serde_json::from_str(&json).expect("snapshots parse");
     let from_older_server = json.replace(r#""capacity":20"#, r#""capacity":null"#);
-    let older: cs437_saab_hack::domain::BoardSnapshot =
+    let older: sesh::domain::BoardSnapshot =
         serde_json::from_str(&from_older_server).expect("an older save still parses");
 
     // Assert

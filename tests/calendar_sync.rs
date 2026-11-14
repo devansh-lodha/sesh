@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 
-use cs437_saab_hack::domain::Timestamp;
+use sesh::domain::Timestamp;
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]
@@ -25,10 +25,10 @@ mod support {
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
 
-    use cs437_saab_hack::config::{GoogleConfig, RunMode};
-    use cs437_saab_hack::domain::Timestamp;
-    use cs437_saab_hack::http::AuthSession;
-    use cs437_saab_hack::{AppConfig, AppState, build_router};
+    use sesh::config::{GoogleConfig, RunMode};
+    use sesh::domain::Timestamp;
+    use sesh::http::AuthSession;
+    use sesh::{AppConfig, AppState, build_router};
 
     /// The only scope Sesh may ask for.
     pub(crate) const SCOPE: &str = "https://www.googleapis.com/auth/calendar.app.created";

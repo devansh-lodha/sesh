@@ -1,9 +1,9 @@
 [package]
-name = "cs437-saab-hack"
+name = "sesh"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99.1"
-description = "CS437 SAAB Hackathon application"
+description = "A live board for IIT Gandhinagar where people post what they are doing and others walk over to join"
 readme = "README.md"
 repository = "https://github.com/devansh-lodha/cs437-saab-hack"
 license = "MIT"

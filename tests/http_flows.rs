@@ -2,9 +2,9 @@
 
 use axum::http::{StatusCode, header};
 
-use cs437_saab_hack::config::RunMode;
-use cs437_saab_hack::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
-use cs437_saab_hack::http::AuthSession;
+use sesh::config::RunMode;
+use sesh::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
+use sesh::http::AuthSession;
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]
@@ -22,10 +22,10 @@ mod support {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    use cs437_saab_hack::config::{GoogleConfig, RunMode};
-    use cs437_saab_hack::domain::{SeshId, Timestamp};
-    use cs437_saab_hack::http::AuthSession;
-    use cs437_saab_hack::{AppConfig, AppState, build_router};
+    use sesh::config::{GoogleConfig, RunMode};
+    use sesh::domain::{SeshId, Timestamp};
+    use sesh::http::AuthSession;
+    use sesh::{AppConfig, AppState, build_router};
 
     /// The OAuth client the fake Google issues tokens for.
     pub(crate) const CLIENT_ID: &str = "client-1.apps.googleusercontent.com";
@@ -886,7 +886,7 @@ async fn pages_are_private_and_revalidated_while_assets_are_cached_for_good() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let user = app.cookie("student@iitgn.ac.in", "Riya");
-    let version = cs437_saab_hack::views::assets::version();
+    let version = sesh::views::assets::version();
 
     // Act
     let page = app.get("/", Some(&user)).await;
@@ -1296,7 +1296,7 @@ async fn email_addresses_are_never_shown_on_any_page_or_kept_on_the_server() {
 async fn app_scripts_never_ask_for_location() {
     // Arrange
     let app = support::test_app(RunMode::Development);
-    let version = cs437_saab_hack::views::assets::version();
+    let version = sesh::views::assets::version();
 
     // Act
     let script =

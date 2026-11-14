@@ -3,7 +3,7 @@
 //!
 //! The generator is seeded, so a failure names its seed and replays exactly.
 
-use cs437_saab_hack::domain::{BoardSnapshot, BoardState, Timestamp};
+use sesh::domain::{BoardSnapshot, BoardState, Timestamp};
 
 /// The generator, the cast, and the checks; inside a test-only module so they may use
 /// `expect`.
@@ -15,8 +15,8 @@ use cs437_saab_hack::domain::{BoardSnapshot, BoardState, Timestamp};
 mod support {
     use std::collections::BTreeSet;
 
-    use cs437_saab_hack::domain::sesh::MAX_WRONG_CODES;
-    use cs437_saab_hack::domain::{
+    use sesh::domain::sesh::MAX_WRONG_CODES;
+    use sesh::domain::{
         ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
         PostSeshInput, SeatCapacity, SeshId, Timestamp, UserId,
     };

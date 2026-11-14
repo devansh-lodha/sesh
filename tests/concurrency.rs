@@ -2,10 +2,10 @@
 
 use tokio::task::JoinSet;
 
-use cs437_saab_hack::domain::{
+use sesh::domain::{
     Description, EtaMinutes, FirstName, Place, PostSeshInput, SeatCapacity, Timestamp, UserId,
 };
-use cs437_saab_hack::{AppConfig, AppState};
+use sesh::{AppConfig, AppState};
 
 #[tokio::test]
 async fn two_people_can_never_both_get_the_last_seat() {
@@ -60,11 +60,7 @@ async fn two_people_can_never_both_get_the_last_seat() {
         "exactly one concurrent caller must win the final seat"
     );
     let seats_left = state
-        .with_board(|board| {
-            board
-                .get_sesh(sesh_id)
-                .map(cs437_saab_hack::domain::Sesh::seats_left)
-        })
+        .with_board(|board| board.get_sesh(sesh_id).map(sesh::domain::Sesh::seats_left))
         .expect("lock ok");
     assert_eq!(
         seats_left,

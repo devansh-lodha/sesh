@@ -1,9 +1,9 @@
 //! Deterministic domain tests covering sesh, seat, timer, code, and notice rules.
 
-use cs437_saab_hack::domain::ask::ASK_TTL_SECS;
-use cs437_saab_hack::domain::board::MAX_ASKS_PER_PERSON;
-use cs437_saab_hack::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
-use cs437_saab_hack::domain::{
+use sesh::domain::ask::ASK_TTL_SECS;
+use sesh::domain::board::MAX_ASKS_PER_PERSON;
+use sesh::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
+use sesh::domain::{
     BoardMutation, BoardState, Description, HostPrompt, Place, Sesh, SeshId, Timestamp,
 };
 
@@ -19,8 +19,8 @@ const MINUTE_START: u64 = 1_762_000_020;
     reason = "rustc's unreachable_pub requires pub(crate) in a test crate, which this nursery lint rejects"
 )]
 mod support {
-    use cs437_saab_hack::AppError;
-    use cs437_saab_hack::domain::{
+    use sesh::AppError;
+    use sesh::domain::{
         ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
         PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
     };
