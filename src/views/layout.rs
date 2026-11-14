@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 
 use crate::domain::{Notice, Sesh, SeshId, Timestamp};
 use crate::views::assets;
+use crate::views::calendar::CalendarSync;
 
 /// The person's appearance choice, remembered in a cookie. Sesh starts dark and switches
 /// only when the person chooses, so every page renders the same way on every device.
@@ -50,10 +51,12 @@ pub struct PageContext<'a> {
     pub version: u64,
     /// One-time notices to show as banners.
     pub notices: &'a [Notice],
-    /// Light, dark, or follow the system.
+    /// Light or dark.
     pub theme: Theme,
     /// Optional Google profile photo URL for the signed-in person.
     pub avatar_url: Option<&'a str>,
+    /// Whether Google Calendar sync is offered here and on for this device.
+    pub calendar: CalendarSync,
 }
 
 impl<'a> PageContext<'a> {
@@ -66,7 +69,14 @@ impl<'a> PageContext<'a> {
             notices,
             theme: Theme::Dark,
             avatar_url: None,
+            calendar: CalendarSync::Unavailable,
         }
+    }
+
+    /// Sets whether Google Calendar sync is offered and on.
+    #[must_use]
+    pub const fn with_calendar(self, calendar: CalendarSync) -> Self {
+        Self { calendar, ..self }
     }
 
     /// Sets the appearance.
@@ -350,12 +360,13 @@ pub fn render_page(page: &Page<'_>) -> String {
 <dialog id="calendar-sheet" class="confirm glass" aria-labelledby="calendar-title">
 <div class="confirm-body">
 <p id="calendar-title" class="confirm-title">Add to calendar</p>
-<p class="confirm-message">Pick your calendar app for a 10-minute reminder.</p>
+<p class="confirm-message">Pick your calendar.</p>
 <div class="calendar-choices">
 <a id="calendar-google" class="button button-prominent button-large" href="/" target="_blank" rel="noopener noreferrer">Google Calendar</a>
-<a id="calendar-outlook" class="button button-glass button-large" href="/" target="_blank" rel="noopener noreferrer">Outlook Calendar</a>
-<a id="calendar-ics" class="button button-glass button-large" href="/">Apple / Device Calendar (.ics)</a>
+<a id="calendar-outlook" class="button button-glass button-large" href="/" target="_blank" rel="noopener noreferrer">Outlook</a>
+<a id="calendar-ics" class="button button-glass button-large" href="/">Calendar file</a>
 </div>
+<p class="calendar-note">Google and Outlook use your usual reminder. The file sets one 10 minutes before.</p>
 <form method="dialog" class="calendar-close">
 <button class="button button-plain button-large" value="cancel">Cancel</button>
 </form>

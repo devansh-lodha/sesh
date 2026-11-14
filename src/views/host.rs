@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use crate::domain::{ArrivalCode, HostPrompt, SeatId, SeatStatus, Sesh, Timestamp};
-use crate::views::calendar::calendar_action_link;
+use crate::views::calendar::{CalendarSync, calendar_action_link, calendar_offer, calendar_synced};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, render_page,
     share_button, time_tag,
@@ -46,7 +46,7 @@ pub fn render_host_screen(view: &HostView<'_>) -> String {
         render_check_in(&mut html, sesh, now);
     }
     render_people(&mut html, sesh, now);
-    render_manage(&mut html, sesh, now);
+    render_manage(&mut html, sesh, now, view.ctx.calendar);
 
     let share_text = if sesh.is_live() {
         format!(
@@ -254,7 +254,7 @@ fn render_seat_list(html: &mut String, sesh: &Sesh) {
     html.push_str("</ul>");
 }
 
-fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp) {
+fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp, calendar: CalendarSync) {
     let id = sesh.id;
     html.push_str(
         r#"<section class="section"><h2 class="section-title">Manage</h2><ul class="list">"#,
@@ -278,14 +278,24 @@ fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp) {
         let day = sesh.start_at.format_ist_day(now);
         let min = now.format_ist_datetime_local();
         let max = now.plus_mins(7 * 24 * 60).format_ist_datetime_local();
+        let cal = match calendar {
+            CalendarSync::On => format!("<li>{}</li>", calendar_synced("row")),
+            CalendarSync::Off => format!(
+                "<li>{}</li><li>{}</li>",
+                calendar_action_link(sesh, "row row-button"),
+                calendar_offer(&format!("/sesh/{id}/host"), "row row-button row-quiet")
+            ),
+            CalendarSync::Unavailable => {
+                format!("<li>{}</li>", calendar_action_link(sesh, "row row-button"))
+            }
+        };
         let _ = write!(
             html,
-            r#"<li><details class="disclosure"><summary class="row row-button row-summary"><span class="row-label">When</span><span class="row-value">{day} {start} to {end}</span></summary><div class="disclosure-body"><form class="stack" method="post" action="/sesh/{id}/schedule"><div class="field"><div class="field-head"><label class="field-label" for="schedule-start">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="schedule-start" type="datetime-local" name="start_at" required value="{start_input}" data-min="{min}" data-max="{max}" data-start-input></div><div class="field"><label class="field-label" for="schedule-end">End time</label><input id="schedule-end" type="time" name="end_time" required value="{end_input}"></div><button class="button button-prominent" type="submit">Save time</button></form><div class="chips">{later}</div><p class="footnote">People holding a seat see the new time.</p></div></details></li><li>{cal}</li>"#,
+            r#"<li><details class="disclosure"><summary class="row row-button row-summary"><span class="row-label">When</span><span class="row-value">{day} {start} to {end}</span></summary><div class="disclosure-body"><form class="stack" method="post" action="/sesh/{id}/schedule"><div class="field"><div class="field-head"><label class="field-label" for="schedule-start">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="schedule-start" type="datetime-local" name="start_at" required value="{start_input}" data-min="{min}" data-max="{max}" data-start-input></div><div class="field"><label class="field-label" for="schedule-end">End time</label><input id="schedule-end" type="time" name="end_time" required value="{end_input}"></div><button class="button button-prominent" type="submit">Save time</button></form><div class="chips">{later}</div><p class="footnote">People holding a seat see the new time.</p></div></details></li>{cal}"#,
             start = time_tag(sesh.start_at),
             end = time_tag(sesh.end_at),
             start_input = sesh.start_at.format_ist_datetime_local(),
             end_input = sesh.end_at.format_ist_time_input(),
-            cal = calendar_action_link(sesh, "row row-button"),
         );
     }
 

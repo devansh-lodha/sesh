@@ -2215,6 +2215,102 @@ input::-webkit-date-and-time-value {
   margin-top: 4px;
 }
 
+.calendar-note {
+  margin: 10px 4px 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--label-2);
+  text-align: center;
+}
+
+/* Google Calendar sync: the switch on You, the note that a sesh is already in the
+   calendar, and the quiet offer beside Add to calendar. The switch is a real link or
+   button, so it works without scripts; its state is in aria-checked and in the knob's
+   position, never in colour alone. */
+.calendar-synced {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.calendar-synced .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--tint);
+}
+
+.calendar-offer {
+  margin-top: 8px;
+}
+
+.row-quiet {
+  font-size: 0.9375rem;
+}
+
+.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-strong);
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -7px -4px;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--tint);
+}
+
+.switch[aria-checked="true"] .switch-knob {
+  left: 22px;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .switch,
+  .switch-knob {
+    transition: background-color 160ms var(--ease), left 160ms var(--ease);
+  }
+}
+
+@media (forced-colors: active) {
+  .switch {
+    border: 1px solid CanvasText;
+  }
+
+  .switch[aria-checked="true"] {
+    background: Highlight;
+  }
+}
+
 /* Phones shorten the pill so the whole title row fits on one line. */
 @media (max-width: 479px) {
   .pilot-pill-lead {

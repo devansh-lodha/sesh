@@ -318,7 +318,37 @@ impl FromRequestParts<AppState> for AuthSession {
     }
 }
 
-/// One Google sign-in in progress, carried in a short-lived signed cookie between leaving
+/// What a Google round trip is for. It rides in the flow cookie, so the one callback address
+/// registered with Google can finish either job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FlowPurpose {
+    /// Signing in to Sesh.
+    SignIn,
+    /// Connecting the person's Google Calendar.
+    Calendar,
+}
+
+impl FlowPurpose {
+    /// The value stored in the flow cookie.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::SignIn => "signin",
+            Self::Calendar => "calendar",
+        }
+    }
+
+    /// Reads a stored value back.
+    fn from_token(value: &str) -> Option<Self> {
+        match value {
+            "signin" => Some(Self::SignIn),
+            "calendar" => Some(Self::Calendar),
+            _ => None,
+        }
+    }
+}
+
+/// One Google round trip in progress, carried in a short-lived signed cookie between leaving
 /// for Google and coming back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -327,18 +357,31 @@ pub struct SignInFlow {
     pub state: String,
     /// Unguessable value Google puts in the ID token, so an old token cannot be replayed.
     pub nonce: String,
-    /// Where to go after signing in (already validated).
+    /// Where to go afterwards (already validated).
     pub next: String,
+    /// Whether this trip signs in or connects Google Calendar.
+    pub purpose: FlowPurpose,
 }
 
 impl SignInFlow {
     /// Starts a sign-in that returns to `next` afterwards.
     #[must_use]
     pub fn start(secret: &[u8; 32], next: &str) -> Self {
+        Self::start_for(secret, next, FlowPurpose::SignIn)
+    }
+
+    /// Starts connecting Google Calendar, returning to `next` afterwards.
+    #[must_use]
+    pub fn start_calendar(secret: &[u8; 32], next: &str) -> Self {
+        Self::start_for(secret, next, FlowPurpose::Calendar)
+    }
+
+    fn start_for(secret: &[u8; 32], next: &str, purpose: FlowPurpose) -> Self {
         Self {
             state: fresh_token(secret, b"state"),
             nonce: fresh_token(secret, b"nonce"),
             next: safe_next(Some(next)).to_owned(),
+            purpose,
         }
     }
 
@@ -346,10 +389,11 @@ impl SignInFlow {
     #[must_use]
     pub fn to_set_cookie_header(&self, secret: &[u8; 32], now: Timestamp, mode: RunMode) -> String {
         let payload = format!(
-            "{}.{}.{}.{}",
+            "{}.{}.{}.{}.{}",
             self.state,
             self.nonce,
             encode_hex(self.next.as_bytes()),
+            self.purpose.as_str(),
             now.as_secs()
         );
         let sig_hex = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
@@ -378,17 +422,27 @@ impl SignInFlow {
                 .and_then(|rest| rest.strip_prefix('='))
         })?;
         let mut parts = value.split('.');
-        let (Some(state), Some(nonce), Some(next_hex), Some(issued_str), Some(sig_hex), None) = (
+        let (
+            Some(state),
+            Some(nonce),
+            Some(next_hex),
+            Some(purpose),
+            Some(issued_str),
+            Some(sig_hex),
+            None,
+        ) = (
             parts.next(),
             parts.next(),
             parts.next(),
             parts.next(),
             parts.next(),
             parts.next(),
-        ) else {
+            parts.next(),
+        )
+        else {
             return None;
         };
-        let payload = format!("{state}.{nonce}.{next_hex}.{issued_str}");
+        let payload = format!("{state}.{nonce}.{next_hex}.{purpose}.{issued_str}");
         let expected = encode_hex(&hmac_sha256(secret, payload.as_bytes()));
         if !constant_time_eq(sig_hex.as_bytes(), expected.as_bytes()) {
             return None;
@@ -404,8 +458,32 @@ impl SignInFlow {
             state: state.to_owned(),
             nonce: nonce.to_owned(),
             next: safe_next(Some(&next)).to_owned(),
+            purpose: FlowPurpose::from_token(purpose)?,
         })
     }
+}
+
+/// Reads one cookie's value from the request.
+#[must_use]
+pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='))
+}
+
+/// Signs `payload` with the server secret, as hex, for a cookie the server reads back.
+#[must_use]
+pub(crate) fn signature(secret: &[u8; 32], payload: &str) -> String {
+    encode_hex(&hmac_sha256(secret, payload.as_bytes()))
+}
+
+/// Whether `sig_hex` is the server's signature of `payload`, compared in constant time.
+#[must_use]
+pub(crate) fn signed_by_server(secret: &[u8; 32], payload: &str, sig_hex: &str) -> bool {
+    constant_time_eq(sig_hex.as_bytes(), signature(secret, payload).as_bytes())
 }
 
 /// Makes an unguessable token: an HMAC, under the server secret, of a counter and the
@@ -479,7 +557,7 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     diff == 0
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
 
     let mut out = String::with_capacity(bytes.len().saturating_mul(2));
@@ -489,7 +567,7 @@ fn encode_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     if !hex.len().is_multiple_of(2) {
         return None;
     }

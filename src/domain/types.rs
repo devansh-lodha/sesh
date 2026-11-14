@@ -578,6 +578,14 @@ impl Timestamp {
         format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z")
     }
 
+    /// Formats as UTC `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339), the form web calendar APIs use.
+    #[must_use]
+    pub fn format_utc_rfc3339(self) -> String {
+        let local = Self(self.0.saturating_sub(IST_OFFSET_SECS));
+        let (year, month, day, hour, minute, second) = local.to_ist_civil();
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+    }
+
     /// Returns the first moment at IST clock time `HH:MM` that falls after `self`, so an
     /// end time of `1:00` after a `23:00` start means 1 AM the next day.
     ///

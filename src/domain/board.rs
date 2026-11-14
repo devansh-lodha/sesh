@@ -774,14 +774,14 @@ impl BoardState {
         going_live.start_at = start_at;
         going_live.end_at = end_at;
         let fresh_hold = now.plus_secs(SEAT_HOLD_TIMEOUT_SECS);
-        let mut reserved_guests: Vec<UserId> = Vec::new();
+        let mut saved_seats: Vec<UserId> = Vec::new();
         for seat in &mut going_live.seats {
             if let SeatStatus::OnTheWay { eta, .. } = seat.status {
                 seat.status = SeatStatus::OnTheWay {
                     eta,
                     hold_expires_at: fresh_hold,
                 };
-                reserved_guests.push(seat.user_id);
+                saved_seats.push(seat.user_id);
             }
         }
         let title = going_live.description.to_string();
@@ -789,7 +789,7 @@ impl BoardState {
             "Now live at {}. Head over within 15 minutes.",
             going_live.place
         );
-        for guest_id in reserved_guests {
+        for guest_id in saved_seats {
             self.push_notice(guest_id, now, title.clone(), body.clone(), Some(sesh_id));
         }
         self.increment_sesh_total(now);

@@ -557,20 +557,51 @@
     history.pushState({ seshGuardInstalled: true, seshBackTo: target }, "", currentUrl);
   }
 
+  // Which calendar a device reaches most directly. iPadOS reports itself as a Mac.
+  function calendarDevice() {
+    var agent = navigator.userAgent || "";
+    if (/iPhone|iPad|iPod|Macintosh/.test(agent)) return "apple";
+    if (/Android/.test(agent)) return "android";
+    return "other";
+  }
+
+  function calendarNote(link) {
+    var seshUrl = location.origin + (link.getAttribute("data-calendar-ics") || "").replace(/\/calendar\.ics$/, "");
+    return encodeURIComponent("Open on Sesh: " + seshUrl);
+  }
+
+  function googleCalendarUrl(link) {
+    return (link.getAttribute("data-calendar-google") || "/") + "&details=" + calendarNote(link);
+  }
+
   function openCalendarSheet(link) {
     var sheet = document.getElementById("calendar-sheet");
     if (!sheet || typeof sheet.showModal !== "function") return false;
     var g = document.getElementById("calendar-google");
     var o = document.getElementById("calendar-outlook");
     var i = document.getElementById("calendar-ics");
-    var seshUrl = location.origin + (link.getAttribute("data-calendar-ics") || "").replace(/\/calendar\.ics$/, "");
-    var details = "&details=" + encodeURIComponent("Open on Sesh: " + seshUrl);
-    var bodyParam = "&body=" + encodeURIComponent("Open on Sesh: " + seshUrl);
-    if (g) g.href = (link.getAttribute("data-calendar-google") || "/") + details;
-    if (o) o.href = (link.getAttribute("data-calendar-outlook") || "/") + bodyParam;
+    if (g) g.href = googleCalendarUrl(link);
+    if (o) o.href = (link.getAttribute("data-calendar-outlook") || "/") + "&body=" + calendarNote(link);
     if (i) i.href = link.getAttribute("data-calendar-ics") || "/";
     sheet.showModal();
     return true;
+  }
+
+  // Takes each device the shortest way into its calendar. Apple devices follow the link to
+  // the file, which opens in Calendar with its 10-minute alarm; Android opens Google
+  // Calendar with the event filled in; anything else picks from the sheet.
+  function addToCalendar(link) {
+    var device = calendarDevice();
+    if (device === "apple") return false;
+    if (device === "android") {
+      var url = googleCalendarUrl(link);
+      // "noopener" would make window.open return null, so cut the link back by hand instead.
+      var opened = window.open(url, "_blank");
+      if (opened) opened.opener = null;
+      else location.href = url;
+      return true;
+    }
+    return openCalendarSheet(link);
   }
 
   document.addEventListener("click", function (ev) {
@@ -587,8 +618,8 @@
       return;
     }
     var calLink = target.closest("[data-calendar-ics]");
-    if (calLink && openCalendarSheet(calLink)) {
-      ev.preventDefault();
+    if (calLink) {
+      if (addToCalendar(calLink)) ev.preventDefault();
       return;
     }
     var stepButton = target.closest("[data-step]");

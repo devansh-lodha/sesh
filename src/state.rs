@@ -5,9 +5,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use serde::Serialize;
 use tokio::sync::{Mutex, watch};
+use tokio::task::JoinSet;
 
 use crate::config::AppConfig;
 use crate::domain::{
@@ -21,6 +23,10 @@ const RECENT_CHANGES: usize = 256;
 /// A saved board older than this is discarded: its seshes have mostly ended, and restoring
 /// them would only bring back stale notices.
 const MAX_SNAPSHOT_AGE_SECS: u64 = 900;
+
+/// How long a calendar link Google stopped accepting is remembered while Sesh waits for the
+/// device holding it to come back (1 day).
+const REJECTED_LINK_SECS: u64 = 86_400;
 
 /// A change pages may need to show, numbered so a reconnecting page can tell it missed one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +55,11 @@ struct AppStateInner {
     shutdown: watch::Sender<bool>,
     // Serializes writes of the totals file so two saves never interleave.
     persist_lock: Mutex<()>,
+    // Short background jobs, such as calendar syncs, tracked so shutdown can wait for them.
+    background: std::sync::Mutex<JoinSet<()>>,
+    // Fingerprints of calendar links Google stopped accepting, kept until the device holding
+    // one comes back and the link is cleared from it. Nothing here names a person.
+    rejected_calendar_links: std::sync::Mutex<BTreeMap<[u8; 32], Timestamp>>,
 }
 
 impl AppState {
@@ -73,6 +84,8 @@ impl AppState {
                 recent: std::sync::Mutex::new(VecDeque::with_capacity(RECENT_CHANGES)),
                 shutdown,
                 persist_lock: Mutex::new(()),
+                background: std::sync::Mutex::new(JoinSet::new()),
+                rejected_calendar_links: std::sync::Mutex::new(BTreeMap::new()),
             }),
         }
     }
@@ -123,6 +136,74 @@ impl AppState {
     /// Tells long-lived requests and background tasks that the server is stopping.
     pub fn begin_shutdown(&self) {
         self.inner.shutdown.send_modify(|stopping| *stopping = true);
+    }
+
+    /// Runs a short task in the background, tracked so shutdown can wait for it.
+    pub fn spawn_background(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let Ok(mut tasks) = self.inner.background.lock() else {
+            tracing::error!("background task list lock poisoned");
+            return;
+        };
+        // Collecting finished tasks here keeps the list down to work still running.
+        while let Some(finished) = tasks.try_join_next() {
+            if let Err(err) = finished {
+                tracing::error!(error = %err, "background task failed");
+            }
+        }
+        drop(tasks.spawn(task));
+        drop(tasks);
+    }
+
+    /// Waits up to `limit` for every background task started so far, then stops any that
+    /// are still running. Tasks started afterwards are tracked afresh.
+    pub async fn wait_for_background(&self, limit: Duration) {
+        let taken: Option<JoinSet<()>> = self
+            .inner
+            .background
+            .lock()
+            .ok()
+            .map(|mut tasks| std::mem::take(&mut *tasks));
+        let Some(mut tasks) = taken else {
+            tracing::error!("background task list lock poisoned");
+            return;
+        };
+        let drained = tokio::time::timeout(limit, async {
+            while let Some(joined) = tasks.join_next().await {
+                if let Err(err) = joined {
+                    tracing::error!(error = %err, "background task failed");
+                }
+            }
+        })
+        .await;
+        if drained.is_err() {
+            tracing::warn!(
+                left = tasks.len(),
+                "stopping background tasks that did not finish in time"
+            );
+            tasks.abort_all();
+        }
+    }
+
+    /// Remembers that Google stopped accepting the calendar link with this fingerprint, so
+    /// the next response to the device holding it can clear it.
+    pub fn reject_calendar_link(&self, fingerprint: [u8; 32], now: Timestamp) {
+        let Ok(mut rejected) = self.inner.rejected_calendar_links.lock() else {
+            tracing::error!("rejected calendar links lock poisoned");
+            return;
+        };
+        rejected.retain(|_, at| now.secs_since(*at) <= REJECTED_LINK_SECS);
+        rejected.insert(fingerprint, now);
+        drop(rejected);
+    }
+
+    /// Whether the calendar link with this fingerprint was rejected. Asking forgets it, since
+    /// the caller is about to clear the link.
+    #[must_use]
+    pub fn take_rejected_calendar_link(&self, fingerprint: [u8; 32]) -> bool {
+        self.inner
+            .rejected_calendar_links
+            .lock()
+            .is_ok_and(|mut rejected| rejected.remove(&fingerprint).is_some())
     }
 
     /// Executes a read-only closure against the in-memory [`BoardState`].

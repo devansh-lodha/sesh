@@ -2,7 +2,7 @@
 
 use crate::domain::sesh::MAX_WRONG_CODES;
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh};
-use crate::views::calendar::calendar_action_link;
+use crate::views::calendar::{CalendarSync, calendar_action_link, calendar_offer, calendar_synced};
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, place_label, render_page,
     time_tag,
@@ -42,7 +42,7 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
     let code_section = if sesh.is_scheduled() {
         format!(
             r#"<p class="callout">Your seat is saved. Once {host} checks in at the spot, your arrival code box appears here.</p><div class="section">{}</div>"#,
-            calendar_action_link(sesh, "button button-glass button-large")
+            render_calendar(sesh, view.ctx.calendar)
         )
     } else if tries_left == 0 {
         format!(
@@ -126,4 +126,21 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         view.ctx,
         &body,
     ))
+}
+
+/// How a reserved seat reaches the person's calendar: already there when Google Calendar sync
+/// is on, otherwise Add to calendar, with a quiet offer of sync when the server has it.
+fn render_calendar(sesh: &Sesh, calendar: CalendarSync) -> String {
+    let add = calendar_action_link(sesh, "button button-glass button-large");
+    match calendar {
+        CalendarSync::On => calendar_synced("secondary"),
+        CalendarSync::Off => {
+            let back = format!("/sesh/{}/on-the-way", sesh.id);
+            format!(
+                "{add}{}",
+                calendar_offer(&back, "button button-plain button-large calendar-offer")
+            )
+        }
+        CalendarSync::Unavailable => add,
+    }
 }

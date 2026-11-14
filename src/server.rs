@@ -22,6 +22,10 @@ use crate::state::{self, AppState};
 /// them. Well inside the time a service manager waits before killing the process.
 pub const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 
+/// How long background work, such as a calendar sync, gets to finish once requests have
+/// stopped.
+const BACKGROUND_LIMIT: Duration = Duration::from_secs(5);
+
 /// Serves Sesh on `listener` until `stop` resolves, then saves the daily totals and the
 /// live board and returns.
 ///
@@ -67,6 +71,8 @@ pub async fn serve(
     if let Err(err) = ticker.await {
         tracing::error!(error = %err, "the ticker task failed");
     }
+    // Calendar syncs already under way get a few seconds to land before the process exits.
+    app_state.wait_for_background(BACKGROUND_LIMIT).await;
     app_state.persist_daily_totals().await;
     if let Some(path) = app_state.config().board_snapshot_path.as_deref() {
         save_board(&app_state, path).await;
