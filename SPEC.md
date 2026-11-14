@@ -2,7 +2,7 @@
 
 > "There is no safe space."
 >
-> A PG student at IITGN, free-text answer in our HS 526 survey, 31 Oct 2026
+> A postgraduate student at IITGN, free-text answer in our campus survey, 31 Oct 2026
 
 > "More informal interactions are needed and I'd welcome them."
 >
@@ -12,11 +12,11 @@
 
 An IITGN student who wants to learn or do something alongside other people on campus, but does not know who is doing what nearby and finds it awkward to approach a stranger. Faculty and staff with an `@iitgn.ac.in` account use it the same way.
 
-Today they ask friends in their own circle, turn to an LLM or videos, or post in a batch WhatsApp group where an open invite gets buried. Of 60 students we surveyed, 87% had wanted to learn from someone on campus and not asked; the most common reason (46%) was not knowing who knew it.
+Today they ask friends in their own circle, turn to an LLM or videos, or post in a batch WhatsApp group where an open invite gets buried. We surveyed 64 students and 4 faculty. 86% of the students had wanted to learn from someone on campus and not asked, and the most common reason, given by 47% of them, was not knowing who knew it. Three of the four faculty said students rarely ask about their wider work, and that they would welcome more.
 
 With Sesh they post one line on what they are doing and where, others on campus tap to walk over and join, and the app steps back once they meet.
 
-Product detail: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+Product detail: [docs/product/behaviour.md](docs/product/behaviour.md). Architecture: [docs/engineering/architecture.md](docs/engineering/architecture.md). All notes: [docs/README.md](docs/README.md).
 
 ## Statements
 
