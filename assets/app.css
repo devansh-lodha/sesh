@@ -2,11 +2,10 @@
    the floating layer (tab bar, bar buttons, banners, alerts), where it has something to
    refract. Every text pair meets 4.5:1 in both appearances. */
 
-/* Tokens: light by default. Dark is declared twice below, once for "Automatic" on a dark
-   phone and once for an explicit Dark choice, because CSS cannot OR a media query with a
-   selector. */
+/* Tokens: light values on :root, dark values under data-theme="dark". The server always
+   renders data-theme from the remembered choice, starting dark. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
 
   --canvas: #f2f2f7;
@@ -67,6 +66,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --canvas: #000000;
   --surface: #1c1c1e;
   --surface-hover: #232325;
@@ -104,14 +104,6 @@
   --google-bg: #131314;
   --google-ink: #e3e3e3;
   --google-line: #8e918f;
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 /* Base. */
