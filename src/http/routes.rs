@@ -221,9 +221,6 @@ struct PostSeshForm {
     end_time: String,
     #[serde(default)]
     seats: String,
-    /// `1` when No limit is ticked; an unticked box sends nothing.
-    #[serde(default)]
-    seats_open: String,
 }
 
 impl PostSeshForm {
@@ -250,13 +247,9 @@ impl PostSeshForm {
             start_at: or_default(self.start_at, defaults.start_at),
             until: or_default(self.until, defaults.until),
             end_time: or_default(self.end_time, defaults.end_time),
-            // No limit wins over a typed count. A cleared box stays empty, so the form says
-            // what is missing instead of quietly posting the default.
-            seats: if self.seats_open.trim() == "1" {
-                String::from("open")
-            } else {
-                self.seats.trim().to_owned()
-            },
+            // A cleared box stays empty, so the form says what is missing instead of
+            // quietly posting the default.
+            seats: self.seats.trim().to_owned(),
         }
     }
 }

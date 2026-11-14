@@ -408,7 +408,47 @@
   }
 
   // Wires up elements that need per-page setup; safe to run again after each swap.
+  // Moves a stepper's number by one, within its bounds.
+  function stepBy(button) {
+    var stepper = button.closest("[data-stepper]");
+    var input = stepper && stepper.querySelector("input");
+    if (!input) return;
+    var min = parseInt(input.getAttribute("data-min"), 10) || 1;
+    var max = parseInt(input.getAttribute("data-max"), 10) || min;
+    var current = parseInt(input.value, 10);
+    if (isNaN(current)) current = min;
+    var next = current + (parseInt(button.getAttribute("data-step"), 10) || 0);
+    input.value = String(Math.min(max, Math.max(min, next)));
+    syncStepper(stepper);
+  }
+
+  // Dims a stepper button that cannot move the number any further.
+  function syncStepper(stepper) {
+    var input = stepper.querySelector("input");
+    if (!input) return;
+    var min = parseInt(input.getAttribute("data-min"), 10) || 1;
+    var max = parseInt(input.getAttribute("data-max"), 10) || min;
+    var value = parseInt(input.value, 10);
+    var buttons = stepper.querySelectorAll("[data-step]");
+    for (var b = 0; b < buttons.length; b++) {
+      var step = parseInt(buttons[b].getAttribute("data-step"), 10);
+      buttons[b].disabled = !isNaN(value) && ((step < 0 && value <= min) || (step > 0 && value >= max));
+    }
+  }
+
   function enhance() {
+    // Stepper buttons need this script, so they stay hidden without it; typing still works.
+    var steppers = document.querySelectorAll("[data-stepper]");
+    for (var st = 0; st < steppers.length; st++) {
+      (function (stepper) {
+        var hiddenButtons = stepper.querySelectorAll("[data-step][hidden]");
+        for (var h = 0; h < hiddenButtons.length; h++) hiddenButtons[h].hidden = false;
+        var input = stepper.querySelector("input");
+        if (input) input.addEventListener("input", function () { syncStepper(stepper); });
+        syncStepper(stepper);
+      })(steppers[st]);
+    }
+
     var inputs = document.querySelectorAll("[data-autosubmit]");
     for (var i = 0; i < inputs.length; i++) {
       (function (input) {
@@ -531,6 +571,11 @@
     var calLink = target.closest("[data-calendar-ics]");
     if (calLink && openCalendarSheet(calLink)) {
       ev.preventDefault();
+      return;
+    }
+    var stepButton = target.closest("[data-step]");
+    if (stepButton) {
+      stepBy(stepButton);
       return;
     }
     var submitButton = target.closest("button");

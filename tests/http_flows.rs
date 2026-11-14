@@ -973,7 +973,7 @@ async fn custom_end_time_and_no_seat_limit_post_as_chosen() {
     let now = Timestamp::now();
     let end = now.plus_mins(200).round_to_minutes(5);
     let body = format!(
-        "description=Open+jam&place=Amphitheatre&start_mode=now&until=other&end_time={}&seats=open",
+        "description=Jam+session&place=Amphitheatre&start_mode=now&until=other&end_time={}&seats=20",
         end.format_ist_time_input()
     );
 
@@ -992,12 +992,12 @@ async fn custom_end_time_and_no_seat_limit_post_as_chosen() {
     assert_eq!(
         response.status(),
         StatusCode::SEE_OTHER,
-        "a custom end and no seat limit are valid choices"
+        "a custom end and the most seats are valid choices"
     );
     assert_eq!(
         sesh,
-        Some((end, SeatCapacity::open())),
-        "the sesh ends at the chosen clock time and takes anyone"
+        Some((end, SeatCapacity::try_new(20).expect("20 seats are valid"))),
+        "the sesh ends at the chosen clock time and holds 20 seats"
     );
 }
 
@@ -1740,12 +1740,13 @@ async fn host_sees_how_many_said_maybe_but_not_who() {
 }
 
 #[tokio::test]
-async fn seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice() {
+async fn seat_count_is_a_number_from_1_to_20_set_with_a_stepper() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let first = app.cookie("first@iitgn.ac.in", "Asha");
     let second = app.cookie("second@iitgn.ac.in", "Kabir");
     let third = app.cookie("third@iitgn.ac.in", "Meera");
+    let fourth = app.cookie("fourth@iitgn.ac.in", "Zoya");
     let base = "place=Library&start_mode=now&until=120";
 
     // Act
@@ -1757,11 +1758,11 @@ async fn seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice() {
             &format!("description=Typed&{base}&seats=7"),
         )
         .await;
-    let unlimited = app
+    let most = app
         .post(
             "/post",
             Some(&second),
-            &format!("description=Unlimited&{base}&seats=&seats_open=1"),
+            &format!("description=Most&{base}&seats=20"),
         )
         .await;
     let too_many = app
@@ -1773,6 +1774,14 @@ async fn seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice() {
         .await;
     let too_many_status = too_many.status();
     let refused = support::body_text(too_many).await;
+    let cleared = app
+        .post(
+            "/post",
+            Some(&fourth),
+            &format!("description=Cleared&{base}&seats="),
+        )
+        .await;
+    let cleared_status = cleared.status();
     let capacities = app
         .state
         .with_board(|board| {
@@ -1782,32 +1791,37 @@ async fn seats_are_typed_as_a_number_with_no_limit_as_a_separate_choice() {
 
     // Assert
     assert!(
-        form.contains(r#"id="seats" name="seats" type="text" inputmode="numeric""#)
+        form.contains("data-stepper")
+            && form.contains(r#"id="seats" name="seats" type="text" inputmode="numeric""#)
             && !form.contains("<select"),
-        "seats are a number box that opens the number pad, not a long list"
+        "seats are a short number with minus and plus, not a long list"
     );
     assert!(
-        form.contains(r#"name="seats_open" value="1">"#),
-        "No limit is its own choice, unticked by default"
+        !form.contains("No limit") && !form.contains("seats_open"),
+        "there is no unlimited choice: a sesh is a group, not an audience"
     );
     assert_eq!(
-        (typed.status(), unlimited.status()),
+        (typed.status(), most.status()),
         (StatusCode::SEE_OTHER, StatusCode::SEE_OTHER),
-        "a typed count and No limit both post"
+        "any count from 1 to 20 posts"
     );
     assert_eq!(
         capacities,
         [
             Some(SeatCapacity::try_new(7).expect("7 seats is valid")),
-            Some(SeatCapacity::open())
+            Some(SeatCapacity::try_new(20).expect("20 seats is valid"))
         ],
-        "the sesh takes the typed count, or anyone when No limit is ticked"
+        "the sesh takes the count that was set"
     );
     assert!(
         too_many_status.is_client_error()
-            && refused.contains("between 1 and 20")
+            && refused.contains("from 1 to 20")
             && refused.contains(r#"value="25""#)
             && refused.contains("Too many"),
         "a count above 20 is refused with the reason, keeping what was typed"
+    );
+    assert!(
+        cleared_status.is_client_error(),
+        "a cleared count is refused rather than quietly posting a default"
     );
 }

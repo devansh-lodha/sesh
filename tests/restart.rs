@@ -252,12 +252,12 @@ fn snapshot_reads_back_exactly_what_was_saved() {
     let input = PostSeshInput::new(
         UserId::from_verified_subject("host@iitgn.ac.in", &[0x5a_u8; 32]),
         FirstName::try_new("Kabir").expect("valid name"),
-        Description::try_new("Open jam, all welcome").expect("valid description"),
+        Description::try_new("Jam session, all welcome").expect("valid description"),
         Place::try_new("Amphitheatre").expect("valid place"),
         None,
         None,
         now.plus_mins(60),
-        SeatCapacity::open(),
+        SeatCapacity::try_new(20).expect("20 seats are valid"),
     );
     let posted = state
         .with_board_mut(|board| board.post_sesh(input, now))
@@ -269,6 +269,9 @@ fn snapshot_reads_back_exactly_what_was_saved() {
     let json = serde_json::to_string(&snapshot).expect("snapshots serialize");
     let parsed: cs437_saab_hack::domain::BoardSnapshot =
         serde_json::from_str(&json).expect("snapshots parse");
+    let from_older_server = json.replace(r#""capacity":20"#, r#""capacity":null"#);
+    let older: cs437_saab_hack::domain::BoardSnapshot =
+        serde_json::from_str(&from_older_server).expect("an older save still parses");
 
     // Assert
     assert_eq!(
@@ -277,7 +280,11 @@ fn snapshot_reads_back_exactly_what_was_saved() {
     );
     assert_eq!(posted.0, SeshId::new(1), "the first sesh gets id 1");
     assert!(
-        json.contains(r#""capacity":null"#),
-        "an open sesh is saved as having no limit"
+        json.contains(r#""capacity":20"#),
+        "a sesh's seats are saved as a number"
+    );
+    assert_eq!(
+        older, snapshot,
+        "a sesh saved as open to anyone by an older server comes back with the most seats"
     );
 }

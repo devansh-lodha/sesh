@@ -160,7 +160,7 @@ pub struct Sesh {
     pub start_at: Timestamp,
     /// Planned end time.
     pub end_at: Timestamp,
-    /// Seats offered: a limit from 1 to 20, or open to anyone.
+    /// Seats offered to people other than the host, from 1 to 20.
     pub capacity: SeatCapacity,
     /// Current lifecycle status (`Scheduled` or `Live`).
     pub status: SeshStatus,
@@ -194,19 +194,17 @@ impl Sesh {
         matches!(self.status, SeshStatus::Scheduled { .. })
     }
 
-    /// Returns the number of free seats, or `None` for an open sesh with no limit.
+    /// Returns how many seats are still free.
     #[must_use]
-    pub fn seats_left(&self) -> Option<u8> {
+    pub fn seats_left(&self) -> u8 {
         let taken = u8::try_from(self.seats.len()).unwrap_or(u8::MAX);
-        self.capacity
-            .limit()
-            .map(|limit| limit.saturating_sub(taken))
+        self.capacity.get().saturating_sub(taken)
     }
 
     /// Returns `true` if no more seats can be held.
     #[must_use]
     pub fn is_full(&self) -> bool {
-        self.seats.len() >= usize::from(self.capacity.hard_cap())
+        self.seats.len() >= self.capacity.as_usize()
     }
 
     /// Returns how many code entries `user_id` has left in this sesh before code entry locks.

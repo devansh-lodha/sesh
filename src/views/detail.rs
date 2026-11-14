@@ -156,13 +156,7 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
 /// Seats in words, with a dot per seat for small limits so fullness is visible at a glance.
 fn seat_summary(sesh: &Sesh) -> String {
     let held = u8::try_from(sesh.seats.len()).unwrap_or(u8::MAX);
-    let Some(limit) = sesh.capacity.limit() else {
-        return match held {
-            0 => String::from("Open to anyone"),
-            1 => String::from("Open to anyone, 1 coming"),
-            n => format!("Open to anyone, {n} coming"),
-        };
-    };
+    let limit = sesh.capacity.get();
     let free = limit.saturating_sub(held);
     let mut dots = String::new();
     if limit <= MAX_DOTS {

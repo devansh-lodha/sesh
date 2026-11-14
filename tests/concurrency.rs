@@ -63,7 +63,7 @@ async fn two_people_can_never_both_get_the_last_seat() {
         .with_board(|board| {
             board
                 .get_sesh(sesh_id)
-                .and_then(cs437_saab_hack::domain::Sesh::seats_left)
+                .map(cs437_saab_hack::domain::Sesh::seats_left)
         })
         .expect("lock ok");
     assert_eq!(

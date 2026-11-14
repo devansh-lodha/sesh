@@ -248,12 +248,10 @@ pub fn time_tag(at: Timestamp) -> String {
 /// Renders the seat count for a board row: how many are left, full, or nothing for an
 /// open sesh. Text carries the meaning; the pill shape only groups it.
 #[must_use]
-pub fn seats_pill(free: Option<u8>) -> String {
+pub fn seats_pill(free: u8) -> String {
     match free {
-        None => String::new(),
-        Some(0) => String::from(r#"<span class="pill pill-full">Full</span>"#),
-        Some(1) => String::from(r#"<span class="pill">1 left</span>"#),
-        Some(left) => format!(r#"<span class="pill">{left} left</span>"#),
+        0 => String::from(r#"<span class="pill pill-full">Full</span>"#),
+        left => format!(r#"<span class="pill">{left} left</span>"#),
     }
 }
 

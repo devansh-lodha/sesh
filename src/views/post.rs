@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use crate::domain::Timestamp;
 use crate::domain::types::MAX_SEATS;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, escape_html, render_page, sentence_case,
+    Chrome, Live, Page, PageContext, escape_html, icon, render_page, sentence_case,
 };
 
 /// Quick end-time choices, in minutes after the start; each is rounded to the nearest
@@ -109,10 +109,6 @@ pub fn render_post_screen(
         checked(values.until == "other")
     );
 
-    // A typed number replaces a 21-item list that was hard to read and scroll on phones.
-    let no_limit = values.seats == "open";
-    let seats_typed = if no_limit { "" } else { values.seats.as_str() };
-
     let body = format!(
         r#"<form class="form" method="post" action="/post" id="post-form">
 {error_html}
@@ -126,8 +122,7 @@ pub fn render_post_screen(
 <div class="field field-later"><div class="field-head"><label class="field-label" for="start_at">Start time</label><span class="counter">Next 7 days, not in the past</span></div><input id="start_at" type="datetime-local" name="start_at" value="{start_at}" data-min="{min}" data-max="{max}" data-start-input></div>
 <div class="field"><span class="field-label" id="until-label">Until</span><div class="segmented" role="radiogroup" aria-labelledby="until-label" data-until-options>{until}</div></div>
 <div class="field field-custom-end"><label class="field-label" for="end_time">End time</label><input id="end_time" type="time" name="end_time" value="{end_time}"{end_edited}></div>
-<div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you, 1 to {MAX_SEATS}</span></div><input id="seats" name="seats" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" class="seats-input" value="{seats_typed}" aria-describedby="seats-hint" autocomplete="off"></div>
-<div class="field field-row field-check"><label class="field-label" for="seats_open">No limit</label><input type="checkbox" id="seats_open" name="seats_open" value="1"{open_checked}></div>
+<div class="field field-row"><div class="row-text"><label class="field-label" for="seats">Seats for others</label><span class="field-hint" id="seats-hint">Not counting you, 1 to {MAX_SEATS}</span></div><div class="stepper" data-stepper><button type="button" class="stepper-button" data-step="-1" aria-label="One seat fewer" hidden>{minus}</button><input id="seats" name="seats" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" class="stepper-value" value="{seats}" data-min="1" data-max="{MAX_SEATS}" aria-describedby="seats-hint" autocomplete="off"><button type="button" class="stepper-button" data-step="1" aria-label="One seat more" hidden>{plus}</button></div></div>
 </div>
 <p class="footnote">Use a public spot, not a hostel room. Academic Block rooms follow the <a href="https://ims.iitgn.ac.in/" target="_blank" rel="noopener noreferrer">Room Booking System</a>.</p>
 <p class="footnote">Follow your course's collaboration rules and any lab rules.</p>
@@ -138,8 +133,9 @@ pub fn render_post_screen(
         finder = escape_html(&values.finder_note),
         now_checked = checked(values.start == StartChoice::Now),
         later_checked = checked(values.start == StartChoice::Later),
-        seats_typed = escape_html(seats_typed),
-        open_checked = checked(no_limit),
+        seats = escape_html(&values.seats),
+        minus = icon("minus"),
+        plus = icon("plus"),
         start_at = escape_html(&values.start_at),
         // No `step`: Android pickers offer every minute, and a step check would refuse
         // them. The server rounds to 5 minutes instead.

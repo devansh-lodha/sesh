@@ -1278,7 +1278,7 @@ fn a_maybe_holds_no_seat_and_is_counted_for_the_host() {
     }
 
     // Act
-    let seats_left_after_maybes = board.get_sesh(sesh_id).and_then(Sesh::seats_left);
+    let seats_left_after_maybes = board.get_sesh(sesh_id).map(Sesh::seats_left);
     let first = support::join(&mut board, &support::person("Dev"), sesh_id, now);
     let second = support::join(&mut board, &support::person("Esha"), sesh_id, now);
 

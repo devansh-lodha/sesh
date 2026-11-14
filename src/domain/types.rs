@@ -27,12 +27,9 @@ pub const MAX_FEEDBACK_CHARS: usize = 500;
 /// Fewest seats a sesh with a limit can offer.
 pub const MIN_SEATS: u8 = 1;
 
-/// Most seats a sesh with a set limit can offer; above this, a host picks "no limit".
+/// Most seats a sesh can offer: enough for any group doing something together, too few
+/// for an audience. Talks and fests belong on event listings, not on Sesh.
 pub const MAX_SEATS: u8 = 20;
-
-/// Seats an open sesh can hold at once. Far above any campus group, and well under the 900
-/// possible arrival codes, so codes always stay unique.
-pub const OPEN_SEAT_CAP: u8 = 200;
 
 /// Maximum scheduling horizon in seconds (7 days).
 pub const MAX_SCHEDULE_AHEAD_SECS: u64 = 604_800;
@@ -317,94 +314,77 @@ impl fmt::Display for FinderNote {
     }
 }
 
-/// How many people can hold a seat at once: a number from 1 to 20, or open to anyone.
-/// Saved as the limit or `null`, and checked when read back.
+/// How many people besides the host can hold a seat at once: 1 to 20.
+///
+/// Saved as a number. A board saved while seshes could be open to anyone reads such a
+/// sesh back with the most seats, so a restart never drops it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(into = "Option<u8>", try_from = "Option<u8>")]
-pub struct SeatCapacity {
-    limit: Option<u8>,
-}
+#[serde(into = "u8", try_from = "Option<u8>")]
+pub struct SeatCapacity(u8);
 
 impl SeatCapacity {
-    /// Validates a seat limit between 1 and 20 inclusive.
+    /// Validates a seat count between 1 and 20 inclusive.
     ///
     /// # Errors
     ///
     /// Returns [`AppError::Validation`] if `count` is outside `1..=20`.
     pub fn try_new(count: u8) -> Result<Self, AppError> {
         if !(MIN_SEATS..=MAX_SEATS).contains(&count) {
-            return Err(AppError::Validation(String::from(
-                "seats must be between 1 and 20, or no limit",
-            )));
+            return Err(seats_out_of_range());
         }
-        Ok(Self { limit: Some(count) })
+        Ok(Self(count))
     }
 
-    /// A sesh anyone can join, with no seat limit.
+    /// Returns the seat count.
     #[must_use]
-    pub const fn open() -> Self {
-        Self { limit: None }
+    pub const fn get(self) -> u8 {
+        self.0
     }
 
-    /// Returns the seat limit, or `None` for an open sesh.
-    #[must_use]
-    pub const fn limit(self) -> Option<u8> {
-        self.limit
-    }
-
-    /// Returns how many seats can be held at once, using [`OPEN_SEAT_CAP`] for open seshes.
-    #[must_use]
-    pub const fn hard_cap(self) -> u8 {
-        match self.limit {
-            Some(limit) => limit,
-            None => OPEN_SEAT_CAP,
-        }
-    }
-
-    /// Returns a small allocation hint for the seat list.
+    /// Returns the seat count as a length, for sizing the seat list.
     #[must_use]
     pub fn as_usize(self) -> usize {
-        usize::from(self.limit.unwrap_or(4))
+        usize::from(self.0)
     }
 }
 
-impl From<SeatCapacity> for Option<u8> {
+impl From<SeatCapacity> for u8 {
     fn from(capacity: SeatCapacity) -> Self {
-        capacity.limit
+        capacity.0
     }
 }
 
 impl TryFrom<Option<u8>> for SeatCapacity {
     type Error = AppError;
 
-    fn try_from(limit: Option<u8>) -> Result<Self, Self::Error> {
-        limit.map_or_else(|| Ok(Self::open()), Self::try_new)
+    fn try_from(saved: Option<u8>) -> Result<Self, Self::Error> {
+        saved.map_or(Ok(Self(MAX_SEATS)), Self::try_new)
     }
 }
 
 impl FromStr for SeatCapacity {
     type Err = AppError;
 
-    /// Parses `1`..`20`, or `open` for no limit.
+    /// Parses a typed count from `1` to `20`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("open") {
-            return Ok(Self::open());
-        }
-        let count: u8 = trimmed.parse().map_err(|_parse_err| {
-            AppError::Validation(String::from("seats must be between 1 and 20, or no limit"))
-        })?;
+        let count: u8 = s
+            .trim()
+            .parse()
+            .map_err(|_parse_err| seats_out_of_range())?;
         Self::try_new(count)
     }
 }
 
 impl fmt::Display for SeatCapacity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.limit {
-            Some(limit) => write!(f, "{limit}"),
-            None => f.write_str("open"),
-        }
+        write!(f, "{}", self.0)
     }
+}
+
+fn seats_out_of_range() -> AppError {
+    AppError::Validation(format!(
+        "seats must be a number from {MIN_SEATS} to {MAX_SEATS}"
+    ))
 }
 
 /// Arrival time estimate selected when tapping "On my way" (5, 10, or 15 minutes).

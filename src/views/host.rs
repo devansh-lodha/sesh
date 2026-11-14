@@ -119,13 +119,10 @@ fn render_badge(html: &mut String, view: &HostView<'_>) {
     } else if sesh.is_full() {
         ("badge-full", format!("{}Full", icon("square")))
     } else {
-        let seats = sesh.seats_left().map_or_else(
-            || String::from("Open to anyone"),
-            |free| match free {
-                1 => String::from("1 seat left"),
-                n => format!("{n} seats left"),
-            },
-        );
+        let seats = match sesh.seats_left() {
+            1 => String::from("1 seat left"),
+            n => format!("{n} seats left"),
+        };
         (
             "badge-live",
             format!("{}Live &middot; {seats}", icon("dot")),

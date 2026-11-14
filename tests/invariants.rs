@@ -73,7 +73,7 @@ mod support {
             (rng.below(3) == 0).then(|| now.plus_mins(rng.below(240).saturating_add(20)));
         let start = start_at.unwrap_or(now);
         let capacity = match rng.below(5) {
-            0 => SeatCapacity::open(),
+            0 => SeatCapacity::try_new(20).expect("20 seats are valid"),
             n => {
                 SeatCapacity::try_new(u8::try_from(n).unwrap_or(1)).expect("1 to 4 seats are valid")
             }
@@ -198,7 +198,7 @@ mod support {
                 "{at}: a sesh past its end is gone after a tick"
             );
             assert!(
-                sesh.seats.len() <= usize::from(sesh.capacity.hard_cap()),
+                sesh.seats.len() <= sesh.capacity.as_usize(),
                 "{at}: a sesh never holds more people than its seats"
             );
             for seat in &sesh.seats {

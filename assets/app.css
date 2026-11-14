@@ -1034,7 +1034,7 @@ time {
   color: var(--label-2);
 }
 
-.field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]):not(.seats-input) {
+.field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]):not(.stepper-value) {
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -1087,14 +1087,44 @@ input::-webkit-date-and-time-value {
   color: var(--label-2);
 }
 
-/* The seat count: a short number box, readable at a glance, opening the number pad. */
-.seats-input {
-  width: 4.5rem;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
+/* The seat count: minus, the number, plus. The number can also be typed, and opens the
+   number pad. */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
   border-radius: 12px;
   background: var(--fill);
+}
+
+.stepper-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tint);
+  cursor: pointer;
+}
+
+.stepper-button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.stepper-button:disabled {
+  color: var(--label-3);
+  cursor: default;
+}
+
+.stepper-value {
+  width: 2.75rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--label);
   font-size: 1.0625rem;
   font-weight: 600;
@@ -1103,29 +1133,8 @@ input::-webkit-date-and-time-value {
   outline: none;
 }
 
-.seats-input:focus-visible {
+.stepper:focus-within {
   box-shadow: 0 0 0 2px var(--tint);
-}
-
-/* No limit makes the typed count irrelevant, so it steps back. */
-.form:has(#seats_open:checked) .seats-input {
-  opacity: 0.4;
-}
-
-/* A yes/no choice: the whole label is the tap target, with the box at the end. */
-.field-check .field-label {
-  display: grid;
-  gap: 2px;
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
-}
-
-.field-check input[type="checkbox"] {
-  width: 24px;
-  height: 24px;
-  margin: 10px;
-  cursor: pointer;
 }
 
 .field .segmented {
