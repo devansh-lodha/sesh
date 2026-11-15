@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::domain::Sesh;
+use crate::domain::{Sesh, Timestamp};
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, place_label, render_page, share_button,
@@ -32,6 +32,21 @@ pub enum JoinState<'a> {
     },
 }
 
+/// Where the viewer stands on saying maybe to this sesh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MaybeState {
+    /// The host did not allow maybes, or no seat could be taken right now.
+    NotOffered,
+    /// The viewer can tap Maybe.
+    Available,
+    /// The viewer said maybe; it runs out at `ends_at`.
+    Said {
+        /// When the maybe runs out on its own.
+        ends_at: Timestamp,
+    },
+}
+
 /// Everything the detail screen shows.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -42,6 +57,8 @@ pub struct DetailView<'a> {
     pub sesh: &'a Sesh,
     /// What the viewer can do.
     pub join: JoinState<'a>,
+    /// Whether the viewer can say maybe, or already has.
+    pub maybe: MaybeState,
 }
 
 /// Renders the sesh detail screen.
@@ -115,10 +132,11 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
 <li class="row row-static"><span class="row-label">When</span><span class="row-value">{when}</span></li>
 <li class="row row-static"><span class="row-label">Seats</span><span class="row-value">{seats}</span></li>
 </ul>
-{action}"#,
+{action}{maybe}"#,
         where_label = place_label(sesh),
         seats = seat_summary(sesh),
         action = render_action(view),
+        maybe = render_maybe(sesh, view.maybe),
     );
 
     let share = share_button(sesh.id, &share_text);
@@ -155,7 +173,23 @@ fn seat_summary(sesh: &Sesh) -> String {
         }
         dots.push_str("</span>");
     }
-    format!(r#"<span class="seat-meter">{dots}<span>{free} of {limit} free</span></span>"#)
+    format!(r#"<span class="seat-meter">{dots}<span>{free} of {limit} left</span></span>"#)
+}
+
+/// The Maybe button, or the viewer's maybe with Not anymore. A maybe holds no seat, and the
+/// copy says so, so nobody mistakes it for a reservation.
+fn render_maybe(sesh: &Sesh, maybe: MaybeState) -> String {
+    let id = sesh.id;
+    match maybe {
+        MaybeState::NotOffered => String::new(),
+        MaybeState::Available => format!(
+            r#"<section class="section"><form method="post" action="/sesh/{id}/maybe"><button class="button button-glass button-large" type="submit">Maybe</button></form><p class="footnote">Not sure yet? Let the host know you might come. A maybe doesn't hold a seat.</p></section>"#
+        ),
+        MaybeState::Said { ends_at } => format!(
+            r#"<section class="section"><p class="callout">You said maybe. It doesn't hold a seat, and it ends at {}.</p><form method="post" action="/sesh/{id}/maybe/withdraw"><button class="button button-glass button-large" type="submit">Not anymore</button></form></section>"#,
+            time_tag(ends_at)
+        ),
+    }
 }
 
 fn render_action(view: &DetailView<'_>) -> String {

@@ -74,7 +74,7 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         } else {
             let _ = write!(
                 html,
-                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where. People nearby can walk over and join.</p><a class="button button-prominent" href="/post">Post a sesh</a></section>"#,
+                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where. People nearby can walk over and join.</p><p class="secondary">Seshes show up here as soon as someone posts. To see how joining works, ask a friend to post one.</p><a class="button button-prominent" href="/post">Post a sesh</a></section>"#,
                 icon("now")
             );
         }

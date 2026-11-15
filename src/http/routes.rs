@@ -29,7 +29,7 @@ use crate::views;
 use crate::views::auth::SignInOptions;
 use crate::views::board::BoardView;
 use crate::views::calendar::CalendarAudience;
-use crate::views::detail::{DetailView, JoinState};
+use crate::views::detail::{DetailView, JoinState, MaybeState};
 use crate::views::host::HostView;
 use crate::views::layout::{PageContext, Theme};
 use crate::views::on_way::OnTheWayView;
@@ -82,6 +82,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/sesh/{id}/host", get(get_host_screen))
         .route("/sesh/{id}/join", post(post_join_sesh))
+        .route("/sesh/{id}/maybe", post(post_say_maybe))
+        .route("/sesh/{id}/maybe/withdraw", post(post_withdraw_maybe))
         .route("/sesh/{id}/on-the-way", get(get_on_the_way_screen))
         .route("/sesh/{id}/arrive", post(post_confirm_code))
         .route("/sesh/{id}/in-sesh", get(get_in_sesh_screen))
@@ -1003,12 +1005,21 @@ async fn get_sesh_detail(
                     switching_from: board.seat_held_by(user_id).map(|(held, _)| held),
                 }
             };
+            // Maybe is offered only where a seat could be taken now, matching the board's rules.
+            let maybe = match (sesh.maybe_of(user_id, now), join) {
+                (Some(ends_at), _) => MaybeState::Said { ends_at },
+                (None, JoinState::Open { .. }) => MaybeState::Available,
+                (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
+                    MaybeState::NotOffered
+                }
+            };
             Html(views::detail::render_detail_screen(&DetailView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
                     .with_avatar(session.picture.as_deref()),
                 sesh,
                 join,
+                maybe,
             }))
             .into_response()
         })
@@ -1277,6 +1288,48 @@ async fn post_join_sesh(
             err,
             &format!("/sesh/{sesh_id}"),
         ),
+    }
+}
+
+async fn post_say_maybe(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let sesh_id = SeshId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .say_maybe(sesh_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    let back = format!("/sesh/{sesh_id}");
+    match outcome {
+        Ok(()) => Ok(Redirect::to(&back).into_response()),
+        Err(err) => explain_failure(&state, &session, now, "Couldn't say maybe", err, &back),
+    }
+}
+
+async fn post_withdraw_maybe(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let sesh_id = SeshId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .withdraw_maybe(sesh_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    let back = format!("/sesh/{sesh_id}");
+    match outcome {
+        Ok(()) => Ok(Redirect::to(&back).into_response()),
+        Err(err) => explain_failure(&state, &session, now, "Couldn't withdraw", err, &back),
     }
 }
 

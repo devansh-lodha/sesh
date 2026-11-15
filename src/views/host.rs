@@ -45,7 +45,7 @@ pub fn render_host_screen(view: &HostView<'_>) -> String {
     if sesh.is_scheduled() {
         render_check_in(&mut html, sesh, now);
     }
-    render_people(&mut html, sesh);
+    render_people(&mut html, sesh, now);
     render_manage(&mut html, sesh, now);
 
     let share_text = if sesh.is_live() {
@@ -122,8 +122,8 @@ fn render_badge(html: &mut String, view: &HostView<'_>) {
         let seats = sesh.seats_left().map_or_else(
             || String::from("Open to anyone"),
             |free| match free {
-                1 => String::from("1 seat free"),
-                n => format!("{n} seats free"),
+                1 => String::from("1 seat left"),
+                n => format!("{n} seats left"),
             },
         );
         (
@@ -194,15 +194,28 @@ fn render_check_in(html: &mut String, sesh: &Sesh, now: Timestamp) {
     }
 }
 
-fn render_people(html: &mut String, sesh: &Sesh) {
-    let id = sesh.id;
+fn render_people(html: &mut String, sesh: &Sesh, now: Timestamp) {
     html.push_str(r#"<section class="section"><h2 class="section-title">People</h2>"#);
     if sesh.seats.is_empty() {
         html.push_str(
-            r#"<p class="secondary section-note">No one yet. Share your sesh so people can find it.</p></section>"#,
+            r#"<p class="secondary section-note">No one yet. Share your sesh so people can find it.</p>"#,
         );
-        return;
+    } else {
+        render_seat_list(html, sesh);
     }
+    let maybes = sesh.maybe_count(now);
+    if maybes > 0 {
+        // A count only: who said maybe stays private until they take a seat.
+        let _ = write!(
+            html,
+            r#"<p class="secondary section-note">{maybes} said maybe. Maybes don't hold seats.</p>"#
+        );
+    }
+    html.push_str("</section>");
+}
+
+fn render_seat_list(html: &mut String, sesh: &Sesh) {
+    let id = sesh.id;
 
     html.push_str(r#"<ul class="list">"#);
     let on_the_way = sesh.seats.iter().filter(|s| s.is_on_the_way());
@@ -244,7 +257,7 @@ fn render_people(html: &mut String, sesh: &Sesh) {
             r#"<li class="row"><span class="row-text"><span class="row-title">{name}</span><span class="row-sub">{sub}</span></span><span class="row-actions">{arrive_button}{remove}</span></li>"#
         );
     }
-    html.push_str("</ul></section>");
+    html.push_str("</ul>");
 }
 
 fn render_manage(html: &mut String, sesh: &Sesh, now: Timestamp) {

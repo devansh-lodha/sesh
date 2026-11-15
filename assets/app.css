@@ -1034,7 +1034,7 @@ time {
   color: var(--label-2);
 }
 
-.field input:not([type="radio"]):not([type="time"]):not([type="datetime-local"]) {
+.field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]) {
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -1080,6 +1080,11 @@ input::-webkit-date-and-time-value {
   font-size: 1.0625rem;
   font-weight: 400;
   color: var(--label);
+}
+
+.field-hint {
+  font-size: 0.8125rem;
+  color: var(--label-2);
 }
 
 .field .segmented {
