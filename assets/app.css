@@ -308,7 +308,7 @@ time {
   box-shadow: 0 0.5px 0 var(--separator);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 200ms var(--ease);
+  transition: opacity 200ms var(--ease), height 160ms var(--ease);
 }
 
 .chrome-back .edge-top {
@@ -322,6 +322,15 @@ time {
   opacity: 1;
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* While the large title is still in view, only the status bar area frosts, so the title
+   never sits under a blur. Without a status bar inset, as on computers, nothing shows. The
+   full strip, with the page name, follows once the large title has scrolled away. */
+[data-scroll="edge"] .edge-top {
+  height: var(--safe-top);
+  padding: 0;
+  box-shadow: none;
 }
 
 .edge-title {

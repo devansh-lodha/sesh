@@ -15,6 +15,8 @@
   var lastInteraction = 0;
   var hiddenSince = 0;
   var scrollState = "";
+  // Bottom of the top strip at its full height, in viewport pixels.
+  var edgeBottom = 0;
   var wakeLock = null;
   var wakeLockPending = false;
   var pendingConfirm = null;
@@ -910,9 +912,20 @@
   }
 
   // The large title scrolls away under a bar that shows the page name, as on iOS.
+  // The page name joins the top strip only once the large title has scrolled under the strip,
+  // so a title that wraps to two or three lines never sits half under a blur.
+  function titleScrolledAway() {
+    var heading = document.querySelector("#main h1");
+    var edge = document.querySelector(".edge-top");
+    if (!heading || !edge) return window.scrollY > 44;
+    // Measured without data-scroll, the strip has its full height.
+    if (!edgeBottom || !root.hasAttribute("data-scroll")) edgeBottom = edge.getBoundingClientRect().bottom;
+    return heading.getBoundingClientRect().bottom <= edgeBottom;
+  }
+
   function syncScroll() {
     var y = window.scrollY;
-    var state = y > 44 ? "title" : y > 2 ? "edge" : "";
+    var state = y > 2 ? (titleScrolledAway() ? "title" : "edge") : "";
     if (state === scrollState) return;
     scrollState = state;
     if (state) root.setAttribute("data-scroll", state);
