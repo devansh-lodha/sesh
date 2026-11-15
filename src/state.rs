@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -61,6 +62,9 @@ struct AppStateInner {
     calendar_links: std::sync::Mutex<BTreeMap<UserId, CalendarLink>>,
     // Serializes writes of the calendar links file so two saves never interleave.
     links_lock: Mutex<()>,
+    // False when the links file existed but could not be read at start, so saving would
+    // overwrite links the server never loaded.
+    links_saving: AtomicBool,
 }
 
 impl AppState {
@@ -88,6 +92,7 @@ impl AppState {
                 background: std::sync::Mutex::new(JoinSet::new()),
                 calendar_links: std::sync::Mutex::new(BTreeMap::new()),
                 links_lock: Mutex::new(()),
+                links_saving: AtomicBool::new(true),
             }),
         }
     }
@@ -236,6 +241,13 @@ impl AppState {
         }
     }
 
+    /// Stops calendar links from being saved, because the file on disk could not be read at
+    /// start. Overwriting it would lose every link in it, so it stays as it is until an
+    /// operator fixes it; new links work until the next restart.
+    pub fn refuse_calendar_link_saves(&self) {
+        self.inner.links_saving.store(false, Ordering::Relaxed);
+    }
+
     /// Puts back the calendar links read when the server started.
     pub fn restore_calendar_links(&self, links: Vec<CalendarLink>) {
         for link in links {
@@ -249,6 +261,10 @@ impl AppState {
         let Some(path) = self.inner.config.calendar_links_path.as_deref() else {
             return;
         };
+        if !self.inner.links_saving.load(Ordering::Relaxed) {
+            tracing::error!(path = %path.display(), "calendar links not saved: the file on disk could not be read at start");
+            return;
+        }
         // An async mutex is the intended tool for serializing async file writes.
         let _writing = self.inner.links_lock.lock().await;
         // The guard is dropped before the write below awaits, since no lock may cross an await.
@@ -524,36 +540,58 @@ pub async fn take_board_snapshot(path: &Path, now: Timestamp) -> Option<BoardSna
     Some(snapshot)
 }
 
-/// Like [`write_json_atomically`], but the file is readable only by the server's own user,
-/// since it holds the refresh tokens of calendar links.
+/// Like [`write_json_atomically`], but the file is readable only by the server's own user from
+/// its first byte, since it holds the refresh tokens of calendar links. The write runs on the
+/// blocking pool and is flushed to disk before the rename.
 async fn write_private_json_atomically<T: Serialize + Sync>(
     path: &Path,
     value: &T,
 ) -> Result<(), std::io::Error> {
     let bytes = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || write_private_file(&path, &bytes))
+        .await
+        .map_err(std::io::Error::other)?
+}
+
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
+    use std::io::Write as _;
+
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        tokio::fs::create_dir_all(parent).await?;
+        std::fs::create_dir_all(parent)?;
     }
     let tmp_path = path.with_extension("json.tmp");
-    tokio::fs::write(&tmp_path, bytes).await?;
-    restrict_to_owner(&tmp_path).await?;
-    tokio::fs::rename(&tmp_path, path).await
+    // A temporary file left by an interrupted save goes first, so the new one is created fresh.
+    if let Err(err) = std::fs::remove_file(&tmp_path)
+        && err.kind() != ErrorKind::NotFound
+    {
+        return Err(err);
+    }
+    let mut file = private_file_options().open(&tmp_path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp_path, path)
 }
 
-/// Makes a file readable and writable by its owner only.
+/// Options for a new file that only its owner can read or write.
 #[cfg(unix)]
-async fn restrict_to_owner(path: &Path) -> Result<(), std::io::Error> {
-    use std::os::unix::fs::PermissionsExt as _;
+fn private_file_options() -> std::fs::OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt as _;
 
-    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600);
+    options
 }
 
 /// Other platforms keep the folder's permissions; production runs on Linux.
 #[cfg(not(unix))]
-async fn restrict_to_owner(_path: &Path) -> Result<(), std::io::Error> {
-    Ok(())
+fn private_file_options() -> std::fs::OpenOptions {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    options
 }
 
 async fn write_json_atomically<T: Serialize + Sync>(

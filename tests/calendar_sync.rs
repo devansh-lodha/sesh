@@ -502,10 +502,12 @@ async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_ser
         "Sesh asks only for calendars it creates"
     );
     assert!(
-        authorize.contains("access_type=offline")
-            && authorize.contains("prompt=consent")
-            && authorize.contains("include_granted_scopes=true"),
+        authorize.contains("access_type=offline") && authorize.contains("prompt=consent"),
         "Google returns a refresh token so Sesh can keep syncing"
+    );
+    assert!(
+        !authorize.contains("include_granted_scopes"),
+        "the stored token reaches only the calendar, never the sign-in scopes that read a person's name or email"
     );
     assert_eq!(
         support::location(&back),
@@ -854,5 +856,36 @@ async fn calendar_controls_offer_every_calendar_and_show_when_sync_is_on() {
         on.contains("In your Google Calendar")
             && !on.contains("Keep every sesh in Google Calendar"),
         "with sync on the screen says the sesh is already in Google Calendar"
+    );
+}
+
+#[tokio::test]
+async fn a_post_that_changes_nothing_starts_no_sync() {
+    // Arrange
+    let (google, fake) = support::fake_google().await;
+    let app = support::test_app(&google);
+    let me = app.session("asha@iitgn.ac.in", "Asha");
+    app.connect(&me, "grant-ok").await;
+    let lists = || fake.lock().expect("fake lock").lists;
+    let before = lists();
+
+    // Act
+    for _ in 0_u8..5 {
+        drop(app.post("/sesh/999999/leave", &me, "").await);
+    }
+    app.settle().await;
+    let after_refused = lists();
+    app.post_upcoming(&me, "Pottery+wheel+basics", 120).await;
+    let after_posting = lists();
+
+    // Assert
+    assert_eq!(
+        after_refused, before,
+        "refused actions change nothing, so they start no call to Google"
+    );
+    assert_eq!(
+        after_posting,
+        before.saturating_add(1),
+        "an action that changes the board still syncs once"
     );
 }

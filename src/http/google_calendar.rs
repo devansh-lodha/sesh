@@ -357,11 +357,14 @@ pub fn start_connect(state: &AppState, session: &AuthSession, back: &str) -> Res
     redirect_with(&authorize_url(google, &flow.state), &[cookie])
 }
 
-/// Builds the address of Google's consent screen for the calendar scope alone. Offline access
-/// and `prompt=consent` make Google return a refresh token every time.
+/// Builds the address of Google's consent screen for the calendar scope alone.
+///
+/// Offline access and `prompt=consent` make Google return a refresh token every time. Asking
+/// without `include_granted_scopes` keeps that token to calendars Sesh creates: it never also
+/// carries the sign-in scopes that could read the person's name, email, or photo.
 fn authorize_url(google: &GoogleConfig, state: &str) -> String {
     format!(
-        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&include_granted_scopes=true&state={}&hd={IITGN_DOMAIN}",
+        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&state={}&hd={IITGN_DOMAIN}",
         google.authorize_url,
         encode_query_value(&google.client_id),
         encode_query_value(&google.redirect_uri),
@@ -573,10 +576,12 @@ pub async fn adopt_device_link(state: &AppState, headers: &HeaderMap) -> bool {
         return false;
     }
     let config = state.config();
-    let link = AuthSession::from_headers(headers, &config.hmac_secret, Timestamp::now()).and_then(
-        |session| CalendarLink::from_headers(headers, session.user_id, &config.hmac_secret),
-    );
-    if let Some(link) = link
+    // Without a session the link cannot be tied to anyone yet; it waits for a signed-in visit.
+    let Some(session) = AuthSession::from_headers(headers, &config.hmac_secret, Timestamp::now())
+    else {
+        return false;
+    };
+    if let Some(link) = CalendarLink::from_headers(headers, session.user_id, &config.hmac_secret)
         && state.calendar_link(link.user_id).is_none()
     {
         state.set_calendar_link(link);
@@ -595,6 +600,7 @@ pub fn after_response(
     method: &Method,
     path: &str,
     headers: &HeaderMap,
+    board_changed: bool,
     response: &mut Response,
 ) {
     let config = state.config();
@@ -608,8 +614,11 @@ pub fn after_response(
     let Some(link) = state.calendar_link(session.user_id) else {
         return;
     };
-    let own_action =
-        method == Method::POST && changes_entries(path) && response.status().is_redirection();
+    // A refused or empty action changes nothing, so it starts no call to Google.
+    let own_action = method == Method::POST
+        && board_changed
+        && changes_entries(path)
+        && response.status().is_redirection();
     let page_load = method == Method::GET
         && response.status() == StatusCode::OK
         && is_page(response)
@@ -757,13 +766,13 @@ fn spawn_sync(
                     None
                 }
             };
-            // A link Google refused is deleted, unless the person has connected again since.
+            // A link Google refused is deleted and the person told, unless they have connected
+            // again or turned sync off since, in which case the failure no longer matters.
             if let Some((title, body)) = notice
                 && after == AfterSync::Keep
+                && task_state.remove_calendar_link_if_current(&sent)
             {
-                if task_state.remove_calendar_link_if_current(&sent) {
-                    task_state.persist_calendar_links().await;
-                }
+                task_state.persist_calendar_links().await;
                 task_state.flash(user_id, now, title, body);
             }
         }
@@ -1288,8 +1297,19 @@ mod tests {
         assert!(!had_none, "a device without one has nothing to clear");
         assert_eq!(
             state.calendar_link(session.user_id),
-            Some(link),
+            Some(link.clone()),
             "the link now belongs to the account, so every device sees sync on"
+        );
+        let mut signed_out = HeaderMap::new();
+        signed_out.insert(
+            header::COOKIE,
+            device_cookie(&link, &secret)
+                .parse()
+                .expect("valid cookie header"),
+        );
+        assert!(
+            !adopt_device_link(&state, &signed_out).await,
+            "without a session the old link is kept on the device until a signed-in visit"
         );
     }
 

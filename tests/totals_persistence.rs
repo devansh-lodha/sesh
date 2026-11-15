@@ -154,3 +154,47 @@ async fn calendar_links_are_saved_privately_and_read_back_after_a_restart() {
         );
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_calendar_links_file_is_never_overwritten() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // Arrange
+    let scratch = support::ScratchDir::new("calendar-links-unreadable");
+    let path = scratch.path().join("calendar_links.json");
+    let original = br#"[{"user_id":"00","calendar_id":"kept","refresh_token":"kept"}]"#;
+    std::fs::write(&path, original).expect("write the links file");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000))
+        .expect("make the file unreadable");
+    let mut config = AppConfig::for_testing();
+    config.calendar_links_path = Some(path.clone());
+    let secret = config.hmac_secret;
+    let app_state = AppState::new(config);
+
+    // Act
+    let loaded = state::load_calendar_links(&path).await;
+    if loaded.is_err() {
+        app_state.refuse_calendar_link_saves();
+    }
+    app_state.set_calendar_link(CalendarLink::new(
+        UserId::from_verified_subject("new@iitgn.ac.in", &secret),
+        String::from("cal-new"),
+        String::from("refresh-new"),
+    ));
+    app_state.persist_calendar_links().await;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .expect("make the file readable again");
+    let on_disk = std::fs::read(&path).expect("read the links file back");
+
+    // Assert
+    assert!(
+        loaded.is_err(),
+        "a file the server cannot read is reported, not taken as empty"
+    );
+    assert_eq!(
+        on_disk.as_slice(),
+        original.as_slice(),
+        "every link in a file the server could not read survives, untouched"
+    );
+}

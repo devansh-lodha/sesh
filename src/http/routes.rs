@@ -337,6 +337,7 @@ async fn sync_calendar_after(
     next: Next,
 ) -> Response {
     let device_link = google_calendar::adopt_device_link(&state, request.headers()).await;
+    let version_before = state.version();
     let context = (device_link || state.has_calendar_links()).then(|| {
         (
             request.method().clone(),
@@ -346,7 +347,15 @@ async fn sync_calendar_after(
     });
     let mut response = next.run(request).await;
     if let Some((method, path, headers)) = context {
-        google_calendar::after_response(&state, &method, &path, &headers, &mut response);
+        let board_changed = state.version() != version_before;
+        google_calendar::after_response(
+            &state,
+            &method,
+            &path,
+            &headers,
+            board_changed,
+            &mut response,
+        );
     }
     if device_link
         && let Ok(value) =

@@ -36,22 +36,23 @@ async fn main() -> ExitCode {
         None => BTreeMap::new(),
     };
 
-    // An unreadable links file only turns calendar sync off; it never stops the server.
+    // An unreadable links file only turns calendar sync off; it never stops the server, and
+    // it is never overwritten.
     let calendar_links = match config.calendar_links_path.as_deref() {
-        Some(path) => state::load_calendar_links(path)
-            .await
-            .unwrap_or_else(|err| {
-                tracing::error!(error = %err, path = %path.display(), "cannot read calendar links");
-                Vec::new()
-            }),
-        None => Vec::new(),
+        Some(path) => state::load_calendar_links(path).await.map_err(|err| {
+            tracing::error!(error = %err, path = %path.display(), "cannot read calendar links");
+        }),
+        None => Ok(Vec::new()),
     };
 
     let bind_addr = config.bind_addr;
     let seed_demo = config.seed_demo_seshes;
     let snapshot_path = config.board_snapshot_path.clone();
     let app_state = AppState::with_daily_totals(config, totals);
-    app_state.restore_calendar_links(calendar_links);
+    match calendar_links {
+        Ok(links) => app_state.restore_calendar_links(links),
+        Err(()) => app_state.refuse_calendar_link_saves(),
+    }
 
     // Listen before touching the saved board: reading it deletes it, so a start that
     // cannot listen must leave it for the next one.
