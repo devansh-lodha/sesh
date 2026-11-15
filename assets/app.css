@@ -50,6 +50,9 @@
     0 0 0 0.5px rgba(0, 0, 0, 0.1);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
   --glow: rgba(255, 255, 255, 0.75);
+  /* Sheets over the board on wide screens: the grouped background, a little translucent. */
+  --sheet-fill: rgba(242, 242, 247, 0.88);
+  --sheet-solid: #f2f2f7;
 
   --google-bg: #ffffff;
   --google-ink: #1f1f1f;
@@ -62,6 +65,7 @@
   --gutter-left: max(16px, env(safe-area-inset-left, 0px));
   --gutter-right: max(16px, env(safe-area-inset-right, 0px));
   --column: 40rem;
+  --toolbar-height: 64px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -101,6 +105,8 @@
     0 0 0 0.5px rgba(0, 0, 0, 0.6);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
   --glow: rgba(255, 255, 255, 0.25);
+  --sheet-fill: rgba(28, 28, 30, 0.9);
+  --sheet-solid: #1c1c1e;
   --google-bg: #131314;
   --google-ink: #e3e3e3;
   --google-line: #8e918f;
@@ -2377,5 +2383,503 @@ input::-webkit-date-and-time-value {
 
   .chrome-home .section > ul.list:has(> li:nth-child(2)) > li + li::before {
     display: none;
+  }
+}
+
+/* Wide screens with scripts turn the board into one window: a toolbar across the top, the
+   board on the left, and the picked sesh or ask in a pane on the right. Phones and pages
+   without scripts never show these extras. */
+.toolbar-search,
+.toolbar-post,
+.pane {
+  display: none;
+}
+
+/* Post and You open as a sheet over the board. In Dark the sheet is a raised layer, so its
+   grouped rows lift one step too, as iOS does for sheets. */
+.desk-sheet {
+  --glass-fill: var(--sheet-fill);
+  width: min(calc(100% - 48px), 36rem);
+  max-width: none;
+  max-height: min(calc(100vh - 64px), 56rem);
+  max-height: min(calc(100dvh - 64px), 56rem);
+  padding: 0;
+  border: 0;
+  border-radius: 28px;
+  overflow: hidden;
+  color: var(--label);
+}
+
+.desk-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sheet-in 260ms var(--ease) both;
+}
+
+.desk-sheet::backdrop {
+  background: rgba(0, 0, 0, 0.32);
+  animation: fade-in 200ms ease-out both;
+}
+
+:root[data-theme="dark"] .desk-sheet {
+  --surface: #2c2c2e;
+  --surface-hover: #323235;
+  --surface-pressed: #3a3a3c;
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+
+.desk-sheet-bar {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 4px;
+}
+
+.desk-sheet-bar .float-button {
+  background: var(--fill);
+}
+
+.desk-sheet-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.desk-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 24px 24px;
+}
+
+/* Banners that arrive while a sheet is open show just under its top bar, above the dimmed
+   board, so the sheet's close button stays reachable. The element selector outranks the
+   window's top-right placement further down. */
+dialog.desk-sheet .notices {
+  position: absolute;
+  z-index: 2;
+  top: 64px;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0 12px;
+}
+
+@keyframes pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* The same query gates the scripts, so the window is laid out right from the first paint.
+   The list scrolls with the page; the pane stays put beside it and scrolls on its own. */
+@media (min-width: 1024px) and (scripting: enabled) {
+  .chrome-home .main {
+    --list-width: clamp(22rem, 30vw, 28rem);
+    display: grid;
+    grid-template-columns: var(--list-width) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    max-width: none;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: 0;
+  }
+
+  .chrome-home .edge-top,
+  .chrome-home .post-button,
+  .board-list > .search {
+    display: none;
+  }
+
+  .board-head {
+    grid-column: 1 / -1;
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    height: var(--toolbar-height);
+    margin: 0;
+    padding: 0 20px;
+    gap: 12px;
+    background: var(--bar);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    box-shadow: 0 0.5px 0 var(--separator);
+  }
+
+  .board-head .board-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .board-head .large-title {
+    flex: none;
+    font-size: 1.25rem;
+  }
+
+  /* The pill keeps its look but gets a full 44-point target. */
+  .board-head .pilot-pill {
+    position: relative;
+  }
+
+  .board-head .pilot-pill::before {
+    content: "";
+    position: absolute;
+    inset: -7px 0;
+  }
+
+  .toolbar-search {
+    display: block;
+    flex: 0 1 20rem;
+    min-width: 12rem;
+    margin: 0 0 0 auto;
+  }
+
+  .toolbar-post {
+    display: inline-flex;
+    margin-left: auto;
+    padding: 10px 18px 10px 14px;
+  }
+
+  .toolbar-search + .toolbar-post {
+    margin-left: 0;
+  }
+
+  /* The toolbar is the glass, so the photo inside it sits plain. */
+  .board-head .you-button {
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .board-list {
+    min-width: 0;
+    padding: 20px 20px calc(var(--safe-bottom) + 40px);
+  }
+
+  .board-list > .section:first-child {
+    margin-top: 4px;
+  }
+
+  /* A row opens beside the list, not a level down, so it carries no chevron. */
+  .board-list .row-link > .icon:last-child {
+    display: none;
+  }
+
+  .board-list .row-link[aria-current="true"] {
+    background: var(--surface-pressed);
+  }
+
+  .board-list .row-link:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* Lists stay lists in the narrow column; the card grid is for a board without a pane. */
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) {
+    display: block;
+    background: var(--surface);
+    border-radius: var(--radius-card);
+  }
+
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) > li {
+    background: none;
+    border-radius: 0;
+  }
+
+  .chrome-home .section > ul.list:has(> li:nth-child(2)) > li + li::before {
+    display: block;
+  }
+
+  .pane {
+    display: block;
+    position: sticky;
+    top: var(--toolbar-height);
+    height: calc(100vh - var(--toolbar-height));
+    height: calc(100svh - var(--toolbar-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: inset 0.5px 0 0 var(--separator);
+  }
+
+  .pane-bar {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 12px 24px 0;
+    pointer-events: none;
+  }
+
+  .pane-bar > *,
+  .pane-trailing > * {
+    pointer-events: auto;
+  }
+
+  .pane-trailing {
+    display: flex;
+    gap: 8px;
+  }
+
+  .pane-content {
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 12px 24px 48px;
+  }
+
+  /* Focus moves to the picked item's heading for keyboards and screen readers; a heading is
+     not a control, so it shows no ring. */
+  .pane-content [tabindex="-1"]:focus {
+    outline: none;
+  }
+
+  .pane[aria-busy="true"] .pane-content {
+    opacity: 0.55;
+    transition: opacity 160ms var(--ease) 120ms;
+  }
+
+  .pane-in {
+    animation: pane-in 200ms var(--ease) both;
+  }
+
+  .pane-empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    height: 100%;
+    padding: 24px;
+    color: var(--label-2);
+    text-align: center;
+  }
+
+  .pane-empty .icon {
+    width: 36px;
+    height: 36px;
+    color: var(--label-3);
+  }
+
+  /* With nothing to pick, the board's empty state takes the whole window. */
+  .chrome-home .main:has(.empty-hero) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chrome-home .main:has(.empty-hero) .board-list {
+    width: 100%;
+    max-width: var(--column);
+    margin: 0 auto;
+  }
+
+  .chrome-home .main:has(.empty-hero) .pane,
+  .chrome-home .main:has(.board-list > .empty) .pane-empty > * {
+    display: none;
+  }
+
+  /* Banners drop in at the top right under the toolbar, as on a Mac. */
+  .chrome-home .notices {
+    top: calc(var(--toolbar-height) + 12px);
+    left: auto;
+    right: 20px;
+    width: min(26rem, calc(100% - 40px));
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .chrome-home .toast {
+    bottom: 32px;
+  }
+}
+
+@media (min-width: 1024px) and (scripting: enabled) and (hover: hover) {
+  .board-head .you-button:hover {
+    background: var(--fill);
+  }
+}
+
+/* Wide screens: the host badge and the in-sesh timer fill the window. A laptop open on a
+   library table makes a good badge, so the sesh and each code read from a few steps away. */
+@media (min-width: 1024px) {
+  body:has(> .main-host) .float-bar {
+    max-width: 84rem;
+    padding: 0 40px;
+  }
+
+  .main-host {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+    align-items: start;
+    max-width: 84rem;
+    padding-left: 40px;
+    padding-right: 40px;
+  }
+
+  .main-host > * {
+    grid-column: 1 / -1;
+  }
+
+  .main-host > .section {
+    grid-column: auto;
+  }
+
+  .badge {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: calc(100vh - 96px);
+    min-height: calc(100svh - 96px);
+    padding: 48px 56px;
+    border-radius: 44px;
+  }
+
+  .badge-title {
+    font-size: clamp(3rem, 5.2vw, 5rem);
+    line-height: 1.05;
+  }
+
+  .badge-place {
+    margin-top: 12px;
+    font-size: clamp(1.5rem, 2.4vw, 2.25rem);
+  }
+
+  .badge-status {
+    align-self: flex-start;
+    margin-top: 24px;
+    padding: 8px 16px;
+    font-size: 1.25rem;
+  }
+
+  .badge-status .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .badge-hint {
+    margin-top: 24px;
+    font-size: 1.375rem;
+  }
+
+  .codes {
+    grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+    gap: 16px;
+    margin-top: 36px;
+  }
+
+  .code-row {
+    padding: 20px 28px;
+    border-radius: 28px;
+  }
+
+  .code-name {
+    font-size: 2rem;
+  }
+
+  .code-eta {
+    font-size: 1.125rem;
+  }
+
+  .code {
+    font-size: clamp(5rem, 8vw, 8rem);
+  }
+
+  .code-meter {
+    height: 6px;
+    margin-top: 24px;
+  }
+
+  .main-timer {
+    max-width: none;
+  }
+
+  .timer-screen {
+    gap: 16px;
+  }
+
+  .timer {
+    font-size: 10rem;
+    font-size: clamp(7rem, min(17vw, 32vh), 16rem);
+  }
+
+  .timer-caption,
+  .timer-label {
+    font-size: 1.5rem;
+  }
+
+  .timer-reminder {
+    margin-top: 32px;
+    font-size: 1.75rem;
+  }
+}
+
+/* The wide-screen glass falls back to solid surfaces like the rest, motion calms down, and
+   the picked row keeps a visible mark when the system sets its own colours. */
+@media (prefers-reduced-motion: reduce) {
+  .desk-sheet[open],
+  .desk-sheet::backdrop,
+  .pane-in {
+    animation: none;
+  }
+
+  .pane[aria-busy="true"] .pane-content {
+    transition: none;
+  }
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .desk-sheet.glass {
+    background: var(--sheet-solid);
+  }
+
+  @media (min-width: 1024px) and (scripting: enabled) {
+    .board-head {
+      background: var(--canvas);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .desk-sheet.glass {
+    background: var(--sheet-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (min-width: 1024px) and (scripting: enabled) and (prefers-reduced-transparency: reduce) {
+  .board-head {
+    background: var(--canvas);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .desk-sheet.glass {
+    background: var(--sheet-solid);
+  }
+}
+
+@media (forced-colors: active) {
+  .board-list .row-link[aria-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

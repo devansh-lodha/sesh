@@ -91,6 +91,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S71 | Turning sync off or signing out withdraws Sesh's access and clears the link from the device; the Sesh calendar stays in the person's account. | calendar_sync::turning_off_or_signing_out_revokes_access_and_clears_the_link |
 | S72 | Opening pages syncs a device's calendar at most once every two minutes. | calendar_sync::page_loads_sync_at_most_every_two_minutes |
 | S73 | If Google stops accepting the link, the next page clears it and says why; if the person declines calendar access, sync stays off and they are told. | calendar_sync::a_rejected_link_is_cleared_on_the_next_page, calendar_sync::declining_calendar_access_keeps_sync_off_and_says_why |
+| S74 | On a wide screen a picked sesh or ask opens in a pane beside the board, and Post and You open as sheets over it, yet each stays a plain link to its own page. | http_flows::wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets |
 
 ## Measured by hand, not yet a statement
 

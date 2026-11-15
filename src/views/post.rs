@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use crate::domain::Timestamp;
 use crate::domain::types::MAX_SEATS;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, escape_html, icon, render_page, sentence_case,
+    Chrome, Live, Page, PageContext, Wide, escape_html, icon, render_page, sentence_case,
 };
 
 /// Quick end-time choices, in minutes after the start; each is rounded to the nearest
@@ -169,7 +169,8 @@ pub fn render_post_screen(
             ctx,
             &body,
         )
-        .with_main_class("main-sheet"),
+        .with_main_class("main-sheet")
+        .with_wide(Wide::Sheet),
     )
 }
 
@@ -230,6 +231,7 @@ pub fn render_ask_form(ctx: PageContext<'_>, text: &str, error: Option<&str>) ->
             ctx,
             &body,
         )
-        .with_main_class("main-sheet"),
+        .with_main_class("main-sheet")
+        .with_wide(Wide::Sheet),
     )
 }

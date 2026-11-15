@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::domain::{Ask, UserId};
+use crate::views::layout::Wide;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page,
 };
@@ -65,17 +66,20 @@ pub fn render_ask_screen(view: &AskView<'_>) -> String {
         );
     }
 
-    render_page(&Page::new(
-        "Ask",
-        Chrome::Back {
-            href: "/",
-            label: "Board",
-            trailing: "",
-        },
-        Live::Board,
-        view.ctx,
-        &html,
-    ))
+    render_page(
+        &Page::new(
+            "Ask",
+            Chrome::Back {
+                href: "/",
+                label: "Board",
+                trailing: "",
+            },
+            Live::Board,
+            view.ctx,
+            &html,
+        )
+        .with_wide(Wide::Pane),
+    )
 }
 
 /// Capitalizes the first letter, for a value that sits in a row rather than a sentence.

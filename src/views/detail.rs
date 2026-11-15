@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use crate::domain::{Sesh, Timestamp};
 use crate::views::calendar::calendar_action_link;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, escape_html, icon, place_label, render_page, share_button,
-    time_tag,
+    Chrome, Live, Page, PageContext, Wide, escape_html, icon, place_label, render_page,
+    share_button, time_tag,
 };
 
 /// Seat dots are drawn up to this many seats; larger limits read better as a number.
@@ -142,17 +142,20 @@ pub fn render_detail_screen(view: &DetailView<'_>) -> String {
     );
 
     let share = share_button(sesh.id, &share_text);
-    render_page(&Page::new(
-        sesh.description.as_str(),
-        Chrome::Back {
-            href: "/",
-            label: "Now",
-            trailing: &share,
-        },
-        Live::Sesh(sesh.id),
-        view.ctx,
-        &body,
-    ))
+    render_page(
+        &Page::new(
+            sesh.description.as_str(),
+            Chrome::Back {
+                href: "/",
+                label: "Now",
+                trailing: &share,
+            },
+            Live::Sesh(sesh.id),
+            view.ctx,
+            &body,
+        )
+        .with_wide(Wide::Pane),
+    )
 }
 
 /// Seats in words, with a dot per seat for small limits so fullness is visible at a glance.

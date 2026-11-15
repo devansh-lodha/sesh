@@ -118,6 +118,34 @@ pub enum Chrome<'a> {
     Hidden,
 }
 
+/// Where a page opens on a wide screen, which keeps the board in view.
+///
+/// Phones always show each page on its own. On a wide screen with scripts, the board stays
+/// in view and a page marked here opens inside it instead. Without scripts every page still
+/// opens on its own, so the marker only ever adds to a working page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Wide {
+    /// A page of its own, as on a phone.
+    #[default]
+    Alone,
+    /// The detail pane beside the board's list: a sesh, an ask, or the way to a sesh.
+    Pane,
+    /// A sheet over the board: Post and You.
+    Sheet,
+}
+
+impl Wide {
+    /// The `data-wide` attribute scripts read, or nothing for a page of its own.
+    const fn attribute(self) -> &'static str {
+        match self {
+            Self::Alone => "",
+            Self::Pane => r#" data-wide="pane""#,
+            Self::Sheet => r#" data-wide="sheet""#,
+        }
+    }
+}
+
 /// Which changes refresh the open page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -144,12 +172,14 @@ pub struct Page<'a> {
     pub ctx: PageContext<'a>,
     /// Extra class names for `<main>` (trusted), or an empty string.
     pub main_class: &'a str,
+    /// Where the page opens on a wide screen.
+    pub wide: Wide,
     /// Page content as trusted HTML.
     pub body: &'a str,
 }
 
 impl<'a> Page<'a> {
-    /// Creates a page with no extra `<main>` classes.
+    /// Creates a page of its own with no extra `<main>` classes.
     #[must_use]
     pub const fn new(
         title: &'a str,
@@ -164,6 +194,7 @@ impl<'a> Page<'a> {
             live,
             ctx,
             main_class: "",
+            wide: Wide::Alone,
             body,
         }
     }
@@ -172,6 +203,12 @@ impl<'a> Page<'a> {
     #[must_use]
     pub const fn with_main_class(self, main_class: &'a str) -> Self {
         Self { main_class, ..self }
+    }
+
+    /// Sets where the page opens on a wide screen.
+    #[must_use]
+    pub const fn with_wide(self, wide: Wide) -> Self {
+        Self { wide, ..self }
     }
 }
 
@@ -340,7 +377,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <link rel="stylesheet" href="/assets/app.css?v={version}">
 <script src="/assets/app.js?v={version}" defer></script>
 </head>
-<body class="{chrome_class}" data-now="{now}" data-version="{page_version}"{live}>
+<body class="{chrome_class}" data-now="{now}" data-version="{page_version}"{live}{wide}>
 {top}
 <main id="main" class="main {main_class}">
 {body}
@@ -377,6 +414,7 @@ pub fn render_page(page: &Page<'_>) -> String {
         theme_name = theme.as_str(),
         now = page.ctx.now.as_secs(),
         page_version = page.ctx.version,
+        wide = page.wide.attribute(),
         main_class = page.main_class,
         body = page.body,
     )

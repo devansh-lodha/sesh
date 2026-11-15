@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use crate::domain::{FirstName, Seat, SeatStatus, Sesh};
 use crate::views::calendar::{CalendarSync, calendar_connect_href};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Theme, confirmed_action, escape_html, icon, render_page,
+    Chrome, Live, Page, PageContext, Theme, Wide, confirmed_action, escape_html, icon, render_page,
     time_tag,
 };
 
@@ -82,17 +82,20 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
         r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, asks, and maybes delete themselves when they end, names included. Nothing about you is kept.</p></section>"#
     );
 
-    render_page(&Page::new(
-        "You",
-        Chrome::Back {
-            href: "/",
-            label: "Sesh",
-            trailing: "",
-        },
-        Live::Off,
-        view.ctx,
-        &html,
-    ))
+    render_page(
+        &Page::new(
+            "You",
+            Chrome::Back {
+                href: "/",
+                label: "Sesh",
+                trailing: "",
+            },
+            Live::Off,
+            view.ctx,
+            &html,
+        )
+        .with_wide(Wide::Sheet),
+    )
 }
 
 fn render_avatar(avatar_url: Option<&str>, first_name: &FirstName) -> String {

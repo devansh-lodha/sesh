@@ -1,11 +1,11 @@
 //! Screen 7: on the way, with where to go, the host's first name, code entry, and help.
 
 use crate::domain::sesh::MAX_WRONG_CODES;
-use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh};
+use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp};
 use crate::views::calendar::{CalendarSync, calendar_action_link, calendar_offer, calendar_synced};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, icon, place_label, render_page,
-    time_tag,
+    Chrome, Live, Page, PageContext, Wide, confirmed_action, escape_html, icon, place_label,
+    render_page, time_tag,
 };
 
 /// Everything the on-the-way screen shows.
@@ -84,21 +84,7 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         "button button-plain destructive",
     );
 
-    let hold_banner = if sesh.is_scheduled() {
-        format!(
-            r#"<div class="hold"><span class="hold-label">{clock}Seat saved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
-            clock = icon("clock"),
-            day = sesh.start_at.format_ist_day(view.ctx.now),
-            start = time_tag(sesh.start_at),
-        )
-    } else {
-        format!(
-            r#"<div class="hold"><span class="hold-label">{walk}Seat held</span><span class="hold-time">Arrive by {by} &middot; <strong data-until="{until}">15:00</strong></span></div>"#,
-            walk = icon("walk"),
-            by = time_tag(hold_expires),
-            until = hold_expires.as_secs(),
-        )
-    };
+    let hold_banner = render_hold(sesh, hold_expires, view.ctx.now);
 
     let body = format!(
         r#"{hold_banner}
@@ -115,17 +101,40 @@ pub fn render_on_the_way_screen(view: &OnTheWayView<'_>) -> String {
         place = escape_html(sesh.place.as_str()),
     );
 
-    render_page(&Page::new(
-        sesh.description.as_str(),
-        Chrome::Back {
-            href: "/",
-            label: "Now",
-            trailing: "",
-        },
-        Live::Sesh(id),
-        view.ctx,
-        &body,
-    ))
+    render_page(
+        &Page::new(
+            sesh.description.as_str(),
+            Chrome::Back {
+                href: "/",
+                label: "Now",
+                trailing: "",
+            },
+            Live::Sesh(id),
+            view.ctx,
+            &body,
+        )
+        .with_wide(Wide::Pane),
+    )
+}
+
+/// The banner on top: a saved seat says when the sesh starts, and a held seat counts down to
+/// the time it is released.
+fn render_hold(sesh: &Sesh, hold_expires: Timestamp, now: Timestamp) -> String {
+    if sesh.is_scheduled() {
+        format!(
+            r#"<div class="hold"><span class="hold-label">{clock}Seat saved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
+            clock = icon("clock"),
+            day = sesh.start_at.format_ist_day(now),
+            start = time_tag(sesh.start_at),
+        )
+    } else {
+        format!(
+            r#"<div class="hold"><span class="hold-label">{walk}Seat held</span><span class="hold-time">Arrive by {by} &middot; <strong data-until="{until}">15:00</strong></span></div>"#,
+            walk = icon("walk"),
+            by = time_tag(hold_expires),
+            until = hold_expires.as_secs(),
+        )
+    }
 }
 
 /// How a reserved seat reaches the person's calendar: already there when Google Calendar sync

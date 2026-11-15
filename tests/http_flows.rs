@@ -1964,3 +1964,56 @@ async fn asking_puts_one_line_on_the_board_that_anyone_can_host() {
         "Host this opens the post form with the line filled in"
     );
 }
+
+#[tokio::test]
+async fn wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Asha");
+    let sesh_id = app.post_live_sesh(&host, "Chess+openings", 3).await;
+    let asked = app
+        .post("/asks", Some(&viewer), "text=Laser+cutter+basics")
+        .await;
+    let ask_path = support::location(&asked);
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let detail =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&viewer)).await).await;
+    let ask = support::body_text(app.get(&ask_path, Some(&viewer)).await).await;
+    let post = support::body_text(app.get("/post", Some(&viewer)).await).await;
+    let you = support::body_text(app.get("/you", Some(&viewer)).await).await;
+    let badge =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}/host"), Some(&host)).await).await;
+
+    // Assert
+    assert!(
+        board.contains(r#"<section id="pane" class="pane""#)
+            && board.contains("Pick a sesh or an ask to see it here."),
+        "the board has a pane beside the list, quiet until something is picked"
+    );
+    assert!(
+        board.contains(&format!(
+            r#"<a class="row row-link" href="/sesh/{sesh_id}">"#
+        )) && board.contains(&format!(r#"href="{ask_path}""#)),
+        "every row stays a plain link to its own page, for phones and for scripts off"
+    );
+    assert!(
+        board.contains(r#"class="button button-prominent toolbar-post" href="/post""#)
+            && board.contains(r#"<dialog id="desk-sheet""#),
+        "the toolbar's Post is a plain link too, and the board holds the sheet it opens in"
+    );
+    assert!(
+        detail.contains(r#"data-wide="pane""#) && ask.contains(r#"data-wide="pane""#),
+        "a sesh and an ask say they open in the pane"
+    );
+    assert!(
+        post.contains(r#"data-wide="sheet""#) && you.contains(r#"data-wide="sheet""#),
+        "Post and You say they open as sheets over the board"
+    );
+    assert!(
+        !badge.contains("data-wide=") && !board.contains("data-wide="),
+        "the host badge stays a page of its own that fills the window, and the board is the window"
+    );
+}

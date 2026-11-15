@@ -1,5 +1,10 @@
 //! Screen 2: the board, the home screen, with the viewer's most urgent item, then live and
 //! upcoming seshes.
+//!
+//! On a wide screen with scripts the same page becomes a window: one toolbar on top, the list
+//! on the left, and a pane on the right where a picked sesh or ask opens, with Post and You as
+//! sheets over it. The toolbar's search and Post, the pane, and the sheet are inert extras on
+//! phones, hidden by the stylesheet, so phones show the board exactly as before.
 
 use std::fmt::Write as _;
 
@@ -47,27 +52,31 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     } else {
         ""
     };
-    let mut html = format!(
-        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{you_button}</div>"#
-    );
-
-    if let Some(activity) = render_activity(view, now) {
-        html.push_str(&activity);
-    }
-
     let searching = !view.query.trim().is_empty();
     let total = view
         .live
         .len()
         .saturating_add(view.upcoming.len())
         .saturating_add(view.asks.len());
-    if searching || total >= SEARCH_THRESHOLD {
-        let _ = write!(
-            html,
-            r#"<form class="search" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
-            icon("search"),
-            escape_html(view.query)
-        );
+    let show_search = searching || total >= SEARCH_THRESHOLD;
+    // The toolbar carries its own copy of search and Post: on phones search sits below the
+    // activity and Post floats at the bottom, an order one element cannot follow.
+    let toolbar_search = if show_search {
+        render_search(view.query, "search toolbar-search")
+    } else {
+        String::new()
+    };
+    let mut html = format!(
+        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{toolbar_search}<a class="button button-prominent toolbar-post" href="/post">{plus}Post</a>{you_button}</div><div class="board-list">"#,
+        plus = icon("plus")
+    );
+
+    if let Some(activity) = render_activity(view, now) {
+        html.push_str(&activity);
+    }
+
+    if show_search {
+        html.push_str(&render_search(view.query, "search"));
     }
 
     if total == 0 {
@@ -113,6 +122,8 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         }
         html.push_str("</ul></section>");
     }
+    html.push_str("</div>");
+    render_pane(&mut html);
 
     render_page(&Page::new(
         "Sesh",
@@ -121,6 +132,29 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         view.ctx,
         &html,
     ))
+}
+
+/// The search form, as a GET to the board so it works without scripts.
+fn render_search(query: &str, class: &str) -> String {
+    format!(
+        r#"<form class="{class}" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
+        icon("search"),
+        escape_html(query)
+    )
+}
+
+/// The pane beside the list and the sheet over the board, both for wide screens.
+///
+/// Scripts fill the pane with the sesh or ask picked on the left, and the sheet with Post or
+/// You. Their close buttons need those scripts, so they stay hidden until scripts show them;
+/// without scripts the stylesheet never shows the pane, and every link opens its own page.
+fn render_pane(html: &mut String) {
+    let close = icon("xmark");
+    let _ = write!(
+        html,
+        r#"<section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
+        empty = icon("now")
+    );
 }
 
 /// The way into You: the viewer's photo when Google gave one, with a dot while they host
