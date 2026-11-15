@@ -217,10 +217,7 @@ mod support {
     ) -> axum::Json<serde_json::Value> {
         let code = form.get("code").cloned().unwrap_or_default();
         let (email, nonce) = code.split_once('|').unwrap_or_default();
-        let domain = email
-            .split_once('@')
-            .map(|(_, domain)| domain)
-            .unwrap_or_default();
+        let domain = email.split_once('@').map_or_default(|(_, domain)| domain);
         let claims = serde_json::json!({
             "iss": "https://accounts.google.com",
             "aud": CLIENT_ID,
