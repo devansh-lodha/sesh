@@ -32,9 +32,11 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - CI's `check` job is now a required status check on main.
 - The feedback sheet now checks the shared secret, and calendar sync works with a real IITGN account.
 - Replied to and closed #19 (answered by calendar sync), #21 and #27 (maps stay out), and #31 (the code review summary). The repo has no open issues or pull requests, and main is its only branch.
+- From using the live app, three more changes, in #42. Calendar sync turned on from a phone showed as off on the same person's laptop, and turning it on there would have made a second Sesh calendar, since Google's narrow permission cannot look a calendar up by name. The calendar link now lives on the server under the account, which changes the rule on lasting data (decision 53). Nobody can be booked in two places at once (S75, decision 54). The dot on the You photo is gone, since it read as a notification.
 
 ## Open threads
 
+- #42: approve and merge, then turn calendar sync on from one device and check that a second device shows it on.
 - 15 and 16 Nov: log the sessions with people outside the team in USERS.md before the CS 437 acceptance run and presentation on 16 Nov. The run includes a timed feature request from outside the team, handled with the new-feature skill.
 - Reference: a compiled reference on learning and technology will go under `docs/reference/` once it is generated, and [reasoning/theory.md](reasoning/theory.md) will then be refined from it.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
