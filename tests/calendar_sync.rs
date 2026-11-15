@@ -391,19 +391,19 @@ mod support {
             self.state.wait_for_background(Duration::from_secs(5)).await;
         }
 
-        /// Turns sync on for `session` with the given Google code and returns the link cookie.
-        pub(crate) async fn connect(&self, session: &str, code: &str) -> String {
+        /// Turns sync on for the account behind `session` with the given Google code.
+        pub(crate) async fn connect(&self, session: &str, code: &str) {
             let started = self.get("/auth/google/calendar?next=%2Fyou", session).await;
             let flow = set_cookie(&started, "sesh_google");
             let state = query_param(&location(&started), "state");
-            let back = self
-                .get(
+            drop(
+                self.get(
                     &format!("/auth/google/callback?code={code}&state={state}"),
                     &format!("{session}; {flow}"),
                 )
-                .await;
+                .await,
+            );
             self.settle().await;
-            set_cookie(&back, "sesh_gcal")
         }
 
         /// Posts an upcoming sesh starting `mins` from now for one hour; returns its path.
@@ -470,7 +470,7 @@ mod support {
 }
 
 #[tokio::test]
-async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_device() {
+async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_server() {
     // Arrange
     let (google, fake) = support::fake_google().await;
     let app = support::test_app(&google);
@@ -488,15 +488,8 @@ async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_dev
         )
         .await;
     app.settle().await;
-    let link = support::set_cookie_header(&back, "sesh_gcal");
-    let you = support::body_text(
-        app.get(
-            "/you",
-            &format!("{me}; {}", support::set_cookie(&back, "sesh_gcal")),
-        )
-        .await,
-    )
-    .await;
+    let device_cookie = support::set_cookie_header(&back, "sesh_gcal");
+    let you = support::body_text(app.get("/you", &me).await).await;
 
     // Assert
     assert!(
@@ -512,7 +505,7 @@ async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_dev
         authorize.contains("access_type=offline")
             && authorize.contains("prompt=consent")
             && authorize.contains("include_granted_scopes=true"),
-        "Google returns a refresh token so the device can keep syncing"
+        "Google returns a refresh token so Sesh can keep syncing"
     );
     assert_eq!(
         support::location(&back),
@@ -520,8 +513,9 @@ async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_dev
         "the person lands where they started"
     );
     assert!(
-        link.contains("HttpOnly") && !link.contains("refresh-ok"),
-        "the link lives in a cookie scripts cannot read, never as plain text"
+        !device_cookie.contains("refresh-ok")
+            && (device_cookie.is_empty() || device_cookie.contains("Max-Age=0")),
+        "the link stays on the server: the device never receives the token"
     );
     let calendars = fake.lock().expect("fake lock").calendars.clone();
     assert_eq!(calendars.len(), 1, "one calendar is created");
@@ -533,7 +527,7 @@ async fn turning_sync_on_creates_the_sesh_calendar_and_keeps_the_link_on_the_dev
     );
     assert!(
         you.contains(r#"aria-checked="true""#) && you.contains("Google Calendar is on"),
-        "the You tab shows the switch on and confirms it"
+        "the You tab shows the switch on and confirms it, with no link on the device"
     );
 }
 
@@ -544,21 +538,12 @@ async fn entries_carry_the_reminder_and_name_no_one() {
     let app = support::test_app(&google);
     let host = app.session("kabir@iitgn.ac.in", "Kabir");
     let guest = app.session("zoya@iitgn.ac.in", "Zoya");
-    let host_link = app.connect(&host, "grant-ok").await;
-    let guest_link = app.connect(&guest, "grant-ok").await;
+    app.connect(&host, "grant-ok").await;
+    app.connect(&guest, "grant-ok").await;
 
     // Act
-    let sesh = app
-        .post_upcoming(&format!("{host}; {host_link}"), "Laser+cutter+basics", 120)
-        .await;
-    drop(
-        app.post(
-            &format!("{sesh}/join"),
-            &format!("{guest}; {guest_link}"),
-            "eta=5",
-        )
-        .await,
-    );
+    let sesh = app.post_upcoming(&host, "Laser+cutter+basics", 120).await;
+    drop(app.post(&format!("{sesh}/join"), &guest, "eta=5").await);
     app.settle().await;
     let hosted = support::entry_titled(&fake, "Hosting: Laser cutter basics");
     let joined = support::entry_titled(&fake, "Laser cutter basics");
@@ -606,8 +591,8 @@ async fn leaving_removes_the_entry_and_a_cancelled_sesh_is_marked() {
     let app = support::test_app(&google);
     let host = app.session("kabir@iitgn.ac.in", "Kabir");
     let guest = app.session("zoya@iitgn.ac.in", "Zoya");
-    let guest_link = app.connect(&guest, "grant-ok").await;
-    let mine = format!("{guest}; {guest_link}");
+    app.connect(&guest, "grant-ok").await;
+    let mine = guest.clone();
     let first = app.post_upcoming(&host, "Chess+openings", 120).await;
     let second = app.post_upcoming(&host, "Ukulele+chords", 300).await;
     let started = Timestamp::now().minus_secs(600).as_secs();
@@ -656,36 +641,46 @@ async fn leaving_removes_the_entry_and_a_cancelled_sesh_is_marked() {
 }
 
 #[tokio::test]
-async fn turning_off_or_signing_out_revokes_access_and_clears_the_link() {
+async fn turning_off_withdraws_access_on_every_device_and_signing_out_leaves_sync_on() {
     // Arrange
     let (google, fake) = support::fake_google().await;
     let app = support::test_app(&google);
-    let me = app.session("asha@iitgn.ac.in", "Asha");
-    let first_link = app.connect(&me, "grant-ok").await;
+    let phone = app.session("asha@iitgn.ac.in", "Asha");
+    let laptop = app.session("asha@iitgn.ac.in", "Asha");
+    let switch_on = |page: &str| page.contains(r#"aria-checked="true""#);
+    app.connect(&phone, "grant-ok").await;
 
     // Act
-    let off = app
-        .post(
-            "/you/calendar/off",
-            &format!("{me}; {first_link}"),
-            "next=%2Fyou",
-        )
-        .await;
+    let signed_out = app.post("/signout", &laptop, "").await;
     app.settle().await;
-    let second_link = app.connect(&me, "grant-ok").await;
-    let signed_out = app
-        .post("/signout", &format!("{me}; {second_link}"), "")
-        .await;
+    let after_sign_out = support::body_text(app.get("/you", &phone).await).await;
+    let revoked_by_sign_out = fake.lock().expect("fake lock").revoked.len();
+    drop(app.post("/you/calendar/off", &laptop, "next=%2Fyou").await);
     app.settle().await;
+    let after_off = support::body_text(app.get("/you", &phone).await).await;
+    app.connect(&phone, "grant-ok").await;
+    drop(app.post("/you/end-all", &laptop, "").await);
+    app.settle().await;
+    let after_end_all = support::body_text(app.get("/you", &phone).await).await;
 
     // Assert
-    for response in [&off, &signed_out] {
-        let cleared = support::set_cookie_header(response, "sesh_gcal");
-        assert!(
-            cleared.starts_with("sesh_gcal=;") && cleared.contains("Max-Age=0"),
-            "the link is cleared from the device"
-        );
-    }
+    assert_eq!(
+        support::location(&signed_out),
+        "/signin",
+        "the laptop signs out"
+    );
+    assert!(
+        switch_on(&after_sign_out) && revoked_by_sign_out == 0,
+        "signing out of one device leaves sync on for the account"
+    );
+    assert!(
+        !switch_on(&after_off) && after_off.contains("off on all your devices"),
+        "turning sync off on the laptop turns it off on the phone too"
+    );
+    assert!(
+        !switch_on(&after_end_all),
+        "ending all activity turns sync off as well"
+    );
     let google_state = fake.lock().expect("fake lock");
     let revoked = google_state.revoked.clone();
     let calendars = google_state.calendars.len();
@@ -693,11 +688,41 @@ async fn turning_off_or_signing_out_revokes_access_and_clears_the_link() {
     assert_eq!(
         revoked,
         vec![String::from("refresh-ok"), String::from("refresh-ok")],
-        "switching off and signing out each withdraw Google's grant"
+        "turning off and ending all activity each withdraw Google's grant"
     );
     assert_eq!(
         calendars, 2,
-        "the Sesh calendar stays in the account; nothing deletes it"
+        "each Sesh calendar stays in the account; nothing deletes it"
+    );
+}
+
+#[tokio::test]
+async fn sync_follows_the_account_to_every_device() {
+    // Arrange
+    let (google, fake) = support::fake_google().await;
+    let app = support::test_app(&google);
+    let phone = app.session("asha@iitgn.ac.in", "Asha");
+    let laptop = app.session("asha@iitgn.ac.in", "Asha");
+    app.connect(&phone, "grant-ok").await;
+
+    // Act
+    let laptop_you = support::body_text(app.get("/you", &laptop).await).await;
+    app.post_upcoming(&laptop, "Pottery+wheel+basics", 120)
+        .await;
+
+    // Assert
+    assert!(
+        laptop_you.contains(r#"aria-checked="true""#),
+        "a device that never turned sync on shows it on for the account"
+    );
+    assert!(
+        support::entry_titled(&fake, "Hosting: Pottery wheel basics").is_some(),
+        "a sesh posted on the laptop reaches the calendar the phone connected"
+    );
+    assert_eq!(
+        fake.lock().expect("fake lock").calendars.len(),
+        1,
+        "every device uses the one Sesh calendar"
     );
 }
 
@@ -707,7 +732,7 @@ async fn page_loads_sync_at_most_every_two_minutes() {
     let (google, fake) = support::fake_google().await;
     let app = support::test_app(&google);
     let me = app.session("asha@iitgn.ac.in", "Asha");
-    let link = app.connect(&me, "grant-ok").await;
+    app.connect(&me, "grant-ok").await;
     let lists = || fake.lock().expect("fake lock").lists;
     let just_now = format!("sesh_gcal_sync={}", Timestamp::now().as_secs());
     let long_ago = format!(
@@ -717,10 +742,10 @@ async fn page_loads_sync_at_most_every_two_minutes() {
 
     // Act
     let before = lists();
-    let fresh = app.get("/", &format!("{me}; {link}; {just_now}")).await;
+    let fresh = app.get("/", &format!("{me}; {just_now}")).await;
     app.settle().await;
     let after_fresh = lists();
-    let stale = app.get("/", &format!("{me}; {link}; {long_ago}")).await;
+    let stale = app.get("/", &format!("{me}; {long_ago}")).await;
     app.settle().await;
     let after_stale = lists();
 
@@ -745,29 +770,28 @@ async fn page_loads_sync_at_most_every_two_minutes() {
 }
 
 #[tokio::test]
-async fn a_rejected_link_is_cleared_on_the_next_page() {
+async fn a_link_google_rejects_is_deleted_and_the_next_page_says_why() {
     // Arrange
     let (google, _fake) = support::fake_google().await;
     let app = support::test_app(&google);
-    let me = app.session("asha@iitgn.ac.in", "Asha");
-    let link = app.connect(&me, "grant-doomed").await;
-    let cookies = format!("{me}; {link}");
+    let phone = app.session("asha@iitgn.ac.in", "Asha");
+    let laptop = app.session("asha@iitgn.ac.in", "Asha");
+    app.connect(&phone, "grant-doomed").await;
 
     // Act
-    drop(app.get("/you", &cookies).await);
+    drop(app.get("/you", &phone).await);
     app.settle().await;
-    let next = app.get("/", &cookies).await;
-    let cleared = support::set_cookie_header(&next, "sesh_gcal");
-    let page = support::body_text(next).await;
+    let next = support::body_text(app.get("/you", &laptop).await).await;
+    let later = support::body_text(app.get("/you", &phone).await).await;
 
     // Assert
     assert!(
-        cleared.starts_with("sesh_gcal=;") && cleared.contains("Max-Age=0"),
-        "once Google refuses the link, the next response clears it"
+        next.contains("Google Calendar stopped syncing"),
+        "once Google refuses the link, the person's next page says why, on any device"
     );
     assert!(
-        page.contains("Google Calendar stopped syncing"),
-        "and the page says why"
+        !next.contains(r#"aria-checked="true""#) && !later.contains(r#"aria-checked="true""#),
+        "and the link is gone, so sync shows off everywhere"
     );
 }
 
@@ -779,11 +803,14 @@ async fn declining_calendar_access_keeps_sync_off_and_says_why() {
     let me = app.session("asha@iitgn.ac.in", "Asha");
 
     // Act
-    let link = app.connect(&me, "grant-no-calendar").await;
+    app.connect(&me, "grant-no-calendar").await;
     let you = support::body_text(app.get("/you", &me).await).await;
 
     // Assert
-    assert!(link.is_empty(), "no link is kept without calendar access");
+    assert!(
+        you.contains(r#"aria-checked="false""#),
+        "no link is kept without calendar access"
+    );
     assert!(
         fake.lock().expect("fake lock").calendars.is_empty(),
         "no calendar is created"
@@ -805,8 +832,8 @@ async fn calendar_controls_offer_every_calendar_and_show_when_sync_is_on() {
 
     // Act
     let off = support::body_text(app.get(&host_screen, &host).await).await;
-    let link = app.connect(&host, "grant-ok").await;
-    let on_response = app.get(&host_screen, &format!("{host}; {link}")).await;
+    app.connect(&host, "grant-ok").await;
+    let on_response = app.get(&host_screen, &host).await;
     let status = on_response.status();
     let on = support::body_text(on_response).await;
 

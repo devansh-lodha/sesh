@@ -55,7 +55,7 @@ pub struct PageContext<'a> {
     pub theme: Theme,
     /// Optional Google profile photo URL for the signed-in person.
     pub avatar_url: Option<&'a str>,
-    /// Whether Google Calendar sync is offered here and on for this device.
+    /// Whether Google Calendar sync is offered here and on for the person's account.
     pub calendar: CalendarSync,
 }
 

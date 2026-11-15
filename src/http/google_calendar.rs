@@ -2,15 +2,23 @@
 //!
 //! Google grants Sesh access only to calendars Sesh creates. Sesh makes one called "Sesh" and
 //! keeps every sesh the person hosts or holds a seat in there, each with a reminder 10 minutes
-//! before. The server keeps nothing: the refresh token and the calendar's ID ride in a signed
-//! cookie on the device, and the token is useless without the server's OAuth client secret.
-//! Entries name no one, so the calendar records what someone did and when, never whom they
-//! met.
+//! before. Entries name no one, so the calendar records what someone did and when, never whom
+//! they met.
 //!
-//! Syncing runs after the person's own actions and, at most every two minutes, when they open
-//! a page. Changes other people make, such as a cancelled sesh or a new time, therefore reach
-//! the calendar the next time the person opens Sesh on that device. Entries that have started
-//! are never changed again, so past seshes stay as the person's own record.
+//! Sync belongs to the person's account, not to one device. Turned on from any device, the
+//! link (the calendar's ID and a refresh token that reaches only that calendar, useless without
+//! the server's OAuth client secret) is kept on the server under the person's opaque account
+//! ID, in a file only the server can read. It stays until the person turns sync off, ends all
+//! their activity, or Google stops accepting it. It is the one thing Sesh keeps about a person
+//! beyond a sesh, and only because they asked for it. Google's narrow permission does not let
+//! Sesh look a calendar up by name, so a link kept on one device could never find the calendar
+//! another device made.
+//!
+//! Syncing runs after the person's own actions on any device and, at most every two minutes
+//! per device, when they open a page. Changes other people make, such as a cancelled sesh or a
+//! new time, therefore reach the calendar the next time the person opens Sesh. Entries whose
+//! sesh has started are never removed or marked cancelled, so past seshes stay as the person's
+//! own record.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -18,7 +26,7 @@ use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{Redirect, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::config::{GoogleConfig, RunMode};
@@ -30,7 +38,8 @@ use crate::state::AppState;
 use crate::views::calendar::CalendarSync;
 use crate::views::layout::encode_query_value;
 
-/// Cookie holding this device's link to the person's Sesh calendar.
+/// Cookie in which a device kept the link before sync belonged to the account. It is read once,
+/// to move the link to the account, and then cleared.
 pub const LINK_COOKIE: &str = "sesh_gcal";
 
 /// Cookie holding when this device last synced, so page loads sync at most every two minutes.
@@ -55,9 +64,6 @@ const PAGE_SYNC_SECS: u64 = 120;
 
 /// Minutes before a sesh that its reminder pops up.
 const REMINDER_MINUTES: u8 = 10;
-
-/// How long a device keeps its link (1 year); switching off or signing out clears it sooner.
-const LINK_MAX_AGE_SECS: u64 = 31_536_000;
 
 /// Longest wait for any one call to Google.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -98,8 +104,9 @@ pub enum CalendarError {
     ScopeDenied,
 }
 
-/// One device's link to the person's Sesh calendar, carried in a signed cookie.
-#[derive(Clone, PartialEq, Eq)]
+/// A person's link to their Sesh calendar: the calendar's ID and the refresh token that lets
+/// Sesh keep it up to date. Kept on the server while the person keeps sync on.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CalendarLink {
     user_id: UserId,
     calendar_id: String,
@@ -117,7 +124,8 @@ impl fmt::Debug for CalendarLink {
 
 impl CalendarLink {
     /// Creates a link for `user_id` to `calendar_id`, authorized by `refresh_token`.
-    const fn new(user_id: UserId, calendar_id: String, refresh_token: String) -> Self {
+    #[must_use]
+    pub const fn new(user_id: UserId, calendar_id: String, refresh_token: String) -> Self {
         Self {
             user_id,
             calendar_id,
@@ -125,10 +133,15 @@ impl CalendarLink {
         }
     }
 
-    /// Reads this device's link, if the cookie is present, signed by this server, and made for
-    /// `user_id`.
+    /// The account this link belongs to.
     #[must_use]
-    pub fn from_headers(headers: &HeaderMap, user_id: UserId, secret: &[u8; 32]) -> Option<Self> {
+    pub const fn user_id(&self) -> UserId {
+        self.user_id
+    }
+
+    /// Reads the link a device kept from before, if the cookie is present, signed by this
+    /// server, and made for `user_id`.
+    fn from_headers(headers: &HeaderMap, user_id: UserId, secret: &[u8; 32]) -> Option<Self> {
         let value = auth::cookie_value(headers, LINK_COOKIE)?;
         let mut parts = value.split('.');
         let (Some(uid_hex), Some(calendar_hex), Some(token_hex), Some(sig_hex), None) = (
@@ -151,34 +164,11 @@ impl CalendarLink {
         Some(Self::new(user_id, calendar_id, refresh_token))
     }
 
-    /// Serializes and signs the link into an `HttpOnly` `Set-Cookie` header value.
-    fn set_cookie_header(&self, secret: &[u8; 32], mode: RunMode) -> String {
-        let payload = format!(
-            "{}.{}.{}",
-            self.user_id.to_hex(),
-            auth::encode_hex(self.calendar_id.as_bytes()),
-            auth::encode_hex(self.refresh_token.as_bytes())
-        );
-        let sig_hex = auth::signature(secret, &payload);
-        format!(
-            "{LINK_COOKIE}={payload}.{sig_hex}; Path=/; HttpOnly; SameSite=Lax; Max-Age={LINK_MAX_AGE_SECS}{}",
-            auth::secure_attribute(mode)
-        )
-    }
-
     /// Returns a `Set-Cookie` header value that clears the link.
     fn clear_cookie_header(mode: RunMode) -> String {
         format!(
             "{LINK_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
             auth::secure_attribute(mode)
-        )
-    }
-
-    /// Names the link without revealing its token, so a rejected one can be recognised later.
-    fn fingerprint(&self, secret: &[u8; 32]) -> [u8; 32] {
-        types::hmac_sha256(
-            secret,
-            format!("calendar-link|{}", self.refresh_token).as_bytes(),
         )
     }
 }
@@ -333,14 +323,14 @@ fn plan_for(state: &AppState, user_id: UserId) -> Option<SyncPlan> {
     }
 }
 
-/// Whether calendar sync is offered on this server and on for this device, for rendering.
+/// Whether calendar sync is offered on this server and on for the person's account, for
+/// rendering. Every device the person uses gives the same answer.
 #[must_use]
-pub fn sync_state(state: &AppState, headers: &HeaderMap, user_id: UserId) -> CalendarSync {
-    let config = state.config();
-    if config.google.is_none() {
+pub fn sync_state(state: &AppState, user_id: UserId) -> CalendarSync {
+    if state.config().google.is_none() {
         return CalendarSync::Unavailable;
     }
-    if CalendarLink::from_headers(headers, user_id, &config.hmac_secret).is_some() {
+    if state.calendar_link(user_id).is_some() {
         CalendarSync::On
     } else {
         CalendarSync::Off
@@ -382,8 +372,8 @@ fn authorize_url(google: &GoogleConfig, state: &str) -> String {
 
 /// Finishes connecting when Google returns to the shared callback with a calendar flow.
 ///
-/// Trades the code for a grant, finds or creates the Sesh calendar, keeps the link on the
-/// device, and starts the first sync.
+/// Trades the code for a grant, reuses the person's Sesh calendar or creates one, keeps the
+/// link on the server under the person's account, and starts the first sync.
 pub async fn finish_connect(
     state: &AppState,
     headers: &HeaderMap,
@@ -424,11 +414,18 @@ pub async fn finish_connect(
 
     let code = code.to_owned();
     let worker_google = google.clone();
+    // A person reconnecting while sync is on keeps their calendar rather than getting another.
+    let known_calendar = state
+        .calendar_link(session.user_id)
+        .map(|link| link.calendar_id);
     let connected =
         tokio::task::spawn_blocking(move || -> Result<(Grant, String), CalendarError> {
             let client = Client::new(&worker_google);
             let grant = client.exchange_code(&code)?;
-            let calendar_id = client.find_or_create_calendar(&grant.access_token)?;
+            let calendar_id = match known_calendar {
+                Some(calendar_id) => calendar_id,
+                None => client.find_or_create_calendar(&grant.access_token)?,
+            };
             Ok((grant, calendar_id))
         })
         .await;
@@ -466,77 +463,133 @@ pub async fn finish_connect(
     };
 
     let link = CalendarLink::new(session.user_id, calendar_id, grant.refresh_token);
+    keep_link(state, google, link, grant.access_token, now).await;
     let cookies = [
         clear_flow,
-        link.set_cookie_header(&config.hmac_secret, config.mode),
+        CalendarLink::clear_cookie_header(config.mode),
         synced_cookie_header(now, config.mode),
     ];
-    if let Some(plan) = plan_for(state, session.user_id) {
+    redirect_with(back, &cookies)
+}
+
+/// Keeps a new link under its person's account, saves it, and starts the first sync with the
+/// access token Google just gave.
+async fn keep_link(
+    state: &AppState,
+    google: GoogleConfig,
+    link: CalendarLink,
+    access: String,
+    now: Timestamp,
+) {
+    let user_id = link.user_id;
+    state.set_calendar_link(link.clone());
+    state.persist_calendar_links().await;
+    if let Some(plan) = plan_for(state, user_id) {
         spawn_sync(
             state,
             google,
             link,
             Some(plan),
-            Some(grant.access_token),
+            Some(access),
             AfterSync::Keep,
         );
     }
     state.flash(
-        session.user_id,
+        user_id,
         now,
         "Google Calendar is on",
-        "Seshes you host or join now appear in a calendar called Sesh.",
+        "Seshes you host or join, from any device, now appear in a calendar called Sesh.",
     );
-    redirect_with(back, &cookies)
 }
 
-/// Turns sync off for this device: Google's grant is withdrawn in the background and the link
-/// cleared. The Sesh calendar stays in the person's account.
-#[must_use]
-pub fn disconnect(
-    state: &AppState,
-    headers: &HeaderMap,
-    session: &AuthSession,
-    back: &str,
-) -> Response {
-    let cookies = release_link(state, headers, None);
+/// Turns sync off for the person on every device, from You. The Sesh calendar stays in their
+/// Google account.
+pub async fn disconnect(state: &AppState, session: &AuthSession, back: &str) -> Response {
+    let cookies = turn_off(state, session.user_id, LastSync::Skip).await;
     state.flash(
         session.user_id,
         Timestamp::now(),
         "Google Calendar is off",
-        "Your Sesh calendar stays in your Google account. It just stops updating.",
+        "It's off on all your devices. Your Sesh calendar stays in your Google account and just stops updating.",
     );
     redirect_with(back, &cookies)
 }
 
-/// Withdraws this device's calendar link, if it has one: a last sync when `last_sync_for`
-/// names the person, then Google's grant is revoked, all in the background. Returns the
-/// cookies that clear the link.
+/// Whether one last sync runs before Sesh's access is withdrawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LastSync {
+    /// Withdraw at once.
+    Skip,
+    /// Bring the calendar up to date first, such as marking just-ended seshes.
+    Run,
+}
+
+/// Turns sync off for the person on every device.
+///
+/// The link is deleted from the server, and Google's grant is withdrawn in the background,
+/// after a last sync when `last_sync` asks for one. Returns the cookies that clear what this
+/// device keeps.
+pub async fn turn_off(state: &AppState, user_id: UserId, last_sync: LastSync) -> [String; 2] {
+    let config = state.config();
+    if let Some(link) = state.remove_calendar_link(user_id) {
+        state.persist_calendar_links().await;
+        if let Some(google) = config.google.clone() {
+            let plan = match last_sync {
+                LastSync::Run => plan_for(state, user_id),
+                LastSync::Skip => None,
+            };
+            spawn_sync(state, google, link, plan, None, AfterSync::Revoke);
+        }
+    }
+    forget_on_this_device(config.mode)
+}
+
+/// The cookie that clears a link this device kept from before sync belonged to the account.
 #[must_use]
-pub fn release_link(
-    state: &AppState,
-    headers: &HeaderMap,
-    last_sync_for: Option<UserId>,
-) -> [String; 2] {
+pub fn forget_device_link(mode: RunMode) -> String {
+    CalendarLink::clear_cookie_header(mode)
+}
+
+/// The cookies that clear what this device keeps for calendar sync.
+///
+/// They clear a link from before sync belonged to the account, and when the device last
+/// synced. Signing out sends these and leaves sync on for the person's other devices.
+#[must_use]
+pub fn forget_on_this_device(mode: RunMode) -> [String; 2] {
+    [
+        CalendarLink::clear_cookie_header(mode),
+        clear_synced_cookie_header(mode),
+    ]
+}
+
+/// Moves a link this device kept from before onto the person's account.
+///
+/// Before sync belonged to the account, each device kept its own link in a cookie. Moving it
+/// means turning sync on once still counts on every device. Returns whether the device held
+/// such a cookie, which the response then clears.
+pub async fn adopt_device_link(state: &AppState, headers: &HeaderMap) -> bool {
+    if auth::cookie_value(headers, LINK_COOKIE).is_none_or(str::is_empty) {
+        return false;
+    }
     let config = state.config();
     let link = AuthSession::from_headers(headers, &config.hmac_secret, Timestamp::now()).and_then(
         |session| CalendarLink::from_headers(headers, session.user_id, &config.hmac_secret),
     );
-    if let (Some(google), Some(found)) = (config.google.clone(), link) {
-        let plan = last_sync_for.and_then(|user_id| plan_for(state, user_id));
-        spawn_sync(state, google, found, plan, None, AfterSync::Revoke);
+    if let Some(link) = link
+        && state.calendar_link(link.user_id).is_none()
+    {
+        state.set_calendar_link(link);
+        state.persist_calendar_links().await;
     }
-    [
-        CalendarLink::clear_cookie_header(config.mode),
-        clear_synced_cookie_header(config.mode),
-    ]
+    true
 }
 
-/// Starts a sync once a response is ready, if this device has a link and the request calls
-/// for one.
+/// Starts a sync once a response is ready, if the person has sync on and the request calls for
+/// one.
 ///
-/// A sync follows the person's own action on their seshes or seats at once, and a page load
-/// at most every two minutes. A link Google stopped accepting is cleared instead.
+/// A sync follows the person's own action on their seshes or seats at once, from any device,
+/// and a page load at most every two minutes per device.
 pub fn after_response(
     state: &AppState,
     method: &Method,
@@ -548,22 +601,13 @@ pub fn after_response(
     let Some(google) = config.google.as_ref() else {
         return;
     };
-    if touches_link(response) {
-        return;
-    }
     let now = Timestamp::now();
     let Some(session) = AuthSession::from_headers(headers, &config.hmac_secret, now) else {
         return;
     };
-    let Some(link) = CalendarLink::from_headers(headers, session.user_id, &config.hmac_secret)
-    else {
+    let Some(link) = state.calendar_link(session.user_id) else {
         return;
     };
-    if state.take_rejected_calendar_link(link.fingerprint(&config.hmac_secret)) {
-        append_cookie(response, &CalendarLink::clear_cookie_header(config.mode));
-        append_cookie(response, &clear_synced_cookie_header(config.mode));
-        return;
-    }
     let own_action =
         method == Method::POST && changes_entries(path) && response.status().is_redirection();
     let page_load = method == Method::GET
@@ -601,16 +645,6 @@ fn changes_entries(path: &str) -> bool {
         action,
         "join" | "leave" | "checkin" | "schedule" | "extend" | "end-time" | "edit" | "end"
     )
-}
-
-/// Whether the handler already set or cleared the link cookie itself.
-fn touches_link(response: &Response) -> bool {
-    let prefix = format!("{LINK_COOKIE}=");
-    response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .any(|value| value.as_bytes().starts_with(prefix.as_bytes()))
 }
 
 /// Whether the response is a page someone is looking at.
@@ -666,9 +700,9 @@ fn redirect_with(to: &str, cookies: &[String]) -> Response {
 /// What happens to the link once a background sync finishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AfterSync {
-    /// The device keeps syncing.
+    /// The person keeps sync on.
     Keep,
-    /// Google's grant is withdrawn: the person switched off or signed out.
+    /// Google's grant is withdrawn: the person turned sync off or ended all their activity.
     Revoke,
 }
 
@@ -688,9 +722,8 @@ fn spawn_sync(
     let span = tracing::info_span!("calendar_sync");
     state.spawn_background(
         async move {
-            let secret = task_state.config().hmac_secret;
             let user_id = link.user_id;
-            let fingerprint = link.fingerprint(&secret);
+            let sent = link.clone();
             let joined = tokio::task::spawn_blocking(move || {
                 let client = Client::new(&google);
                 let synced = plan.map_or(Ok(()), |plan| {
@@ -724,11 +757,14 @@ fn spawn_sync(
                     None
                 }
             };
-            if let Some((title, body)) = notice {
-                task_state.reject_calendar_link(fingerprint, now);
-                if after == AfterSync::Keep {
-                    task_state.flash(user_id, now, title, body);
+            // A link Google refused is deleted, unless the person has connected again since.
+            if let Some((title, body)) = notice
+                && after == AfterSync::Keep
+            {
+                if task_state.remove_calendar_link_if_current(&sent) {
+                    task_state.persist_calendar_links().await;
                 }
+                task_state.flash(user_id, now, title, body);
             }
         }
         .instrument(span),
@@ -1167,8 +1203,22 @@ mod tests {
 
     const SECRET: [u8; 32] = [3_u8; 32];
 
+    /// The cookie a device kept its link in before sync belonged to the account.
+    fn device_cookie(link: &CalendarLink, secret: &[u8; 32]) -> String {
+        let payload = format!(
+            "{}.{}.{}",
+            link.user_id.to_hex(),
+            auth::encode_hex(link.calendar_id.as_bytes()),
+            auth::encode_hex(link.refresh_token.as_bytes())
+        );
+        format!(
+            "{LINK_COOKIE}={payload}.{}",
+            auth::signature(secret, &payload)
+        )
+    }
+
     #[test]
-    fn calendar_link_round_trips_only_for_its_own_person() {
+    fn a_device_link_from_before_reads_back_only_for_its_own_person() {
         // Arrange
         let owner = UserId::from_bytes([1_u8; 32]);
         let someone_else = UserId::from_bytes([2_u8; 32]);
@@ -1177,24 +1227,69 @@ mod tests {
             String::from("cal-1@group.calendar.google.com"),
             String::from("1//refresh-token"),
         );
-        let set_cookie = link.set_cookie_header(&SECRET, RunMode::Production);
-        let pair = set_cookie.split(';').next().unwrap_or_default();
         let mut headers = HeaderMap::new();
-        headers.insert(header::COOKIE, pair.parse().expect("valid cookie header"));
+        headers.insert(
+            header::COOKIE,
+            device_cookie(&link, &SECRET)
+                .parse()
+                .expect("valid cookie header"),
+        );
 
         // Act
         let read_back = CalendarLink::from_headers(&headers, owner, &SECRET);
         let stolen = CalendarLink::from_headers(&headers, someone_else, &SECRET);
 
         // Assert
-        assert_eq!(read_back, Some(link), "the device reads its own link back");
+        assert_eq!(read_back, Some(link), "the device's old link reads back");
         assert!(
             stolen.is_none(),
             "a link is bound to the person who connected it"
         );
+    }
+
+    #[tokio::test]
+    async fn a_device_link_from_before_moves_to_the_account() {
+        // Arrange
+        let config = crate::config::AppConfig::for_testing();
+        let secret = config.hmac_secret;
+        let state = AppState::new(config);
+        let session = AuthSession::from_iitgn_signin("asha@iitgn.ac.in", "Asha", &secret)
+            .expect("a valid account");
+        let session_cookie =
+            session.to_set_cookie_header(&secret, Timestamp::now(), RunMode::Development);
+        let session_pair = session_cookie.split(';').next().unwrap_or_default();
+        let link = CalendarLink::new(
+            session.user_id,
+            String::from("cal-1@group.calendar.google.com"),
+            String::from("1//refresh-token"),
+        );
+        let mut from_before = HeaderMap::new();
+        from_before.insert(
+            header::COOKIE,
+            format!("{session_pair}; {}", device_cookie(&link, &secret))
+                .parse()
+                .expect("valid cookie header"),
+        );
+        let mut without_link = HeaderMap::new();
+        without_link.insert(
+            header::COOKIE,
+            session_pair.parse().expect("valid cookie header"),
+        );
+
+        // Act
+        let had_link = adopt_device_link(&state, &from_before).await;
+        let had_none = adopt_device_link(&state, &without_link).await;
+
+        // Assert
         assert!(
-            set_cookie.contains("HttpOnly") && set_cookie.contains("; Secure"),
-            "scripts cannot read the link, and production keeps it on HTTPS"
+            had_link,
+            "a device holding a link from before is told to clear it"
+        );
+        assert!(!had_none, "a device without one has nothing to clear");
+        assert_eq!(
+            state.calendar_link(session.user_id),
+            Some(link),
+            "the link now belongs to the account, so every device sees sync on"
         );
     }
 

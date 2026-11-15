@@ -1,5 +1,7 @@
-//! Shared application state, live-update broadcast, and the two files that outlive a
-//! restart: anonymous daily totals, and the live board saved for the next start.
+//! Shared application state, live-update broadcast, and the files that outlive a restart.
+//!
+//! Three files survive a restart: anonymous daily totals, the live board saved for the next
+//! start, and the calendar links of people who turned on Google Calendar sync.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
@@ -16,6 +18,7 @@ use crate::domain::{
     BoardMutation, BoardSnapshot, BoardState, DailyTotals, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
+use crate::http::google_calendar::CalendarLink;
 
 /// How many recent changes are remembered for pages that reconnect after missing some.
 const RECENT_CHANGES: usize = 256;
@@ -23,10 +26,6 @@ const RECENT_CHANGES: usize = 256;
 /// A saved board older than this is discarded: its seshes have mostly ended, and restoring
 /// them would only bring back stale notices.
 const MAX_SNAPSHOT_AGE_SECS: u64 = 900;
-
-/// How long a calendar link Google stopped accepting is remembered while Sesh waits for the
-/// device holding it to come back (1 day).
-const REJECTED_LINK_SECS: u64 = 86_400;
 
 /// A change pages may need to show, numbered so a reconnecting page can tell it missed one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,9 +56,11 @@ struct AppStateInner {
     persist_lock: Mutex<()>,
     // Short background jobs, such as calendar syncs, tracked so shutdown can wait for them.
     background: std::sync::Mutex<JoinSet<()>>,
-    // Fingerprints of calendar links Google stopped accepting, kept until the device holding
-    // one comes back and the link is cleared from it. Nothing here names a person.
-    rejected_calendar_links: std::sync::Mutex<BTreeMap<[u8; 32], Timestamp>>,
+    // Calendar links of people who turned on Google Calendar sync, by opaque account ID. The
+    // one thing kept about a person beyond a sesh, and only while they keep sync on.
+    calendar_links: std::sync::Mutex<BTreeMap<UserId, CalendarLink>>,
+    // Serializes writes of the calendar links file so two saves never interleave.
+    links_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -85,7 +86,8 @@ impl AppState {
                 shutdown,
                 persist_lock: Mutex::new(()),
                 background: std::sync::Mutex::new(JoinSet::new()),
-                rejected_calendar_links: std::sync::Mutex::new(BTreeMap::new()),
+                calendar_links: std::sync::Mutex::new(BTreeMap::new()),
+                links_lock: Mutex::new(()),
             }),
         }
     }
@@ -184,26 +186,82 @@ impl AppState {
         }
     }
 
-    /// Remembers that Google stopped accepting the calendar link with this fingerprint, so
-    /// the next response to the device holding it can clear it.
-    pub fn reject_calendar_link(&self, fingerprint: [u8; 32], now: Timestamp) {
-        let Ok(mut rejected) = self.inner.rejected_calendar_links.lock() else {
-            tracing::error!("rejected calendar links lock poisoned");
-            return;
-        };
-        rejected.retain(|_, at| now.secs_since(*at) <= REJECTED_LINK_SECS);
-        rejected.insert(fingerprint, now);
-        drop(rejected);
+    /// The person's calendar link, while they keep Google Calendar sync on.
+    #[must_use]
+    pub fn calendar_link(&self, user_id: UserId) -> Option<CalendarLink> {
+        let links = self.inner.calendar_links.lock().ok()?;
+        links.get(&user_id).cloned()
     }
 
-    /// Whether the calendar link with this fingerprint was rejected. Asking forgets it, since
-    /// the caller is about to clear the link.
+    /// Whether anyone has calendar sync on, so requests skip the lookup while nobody does.
     #[must_use]
-    pub fn take_rejected_calendar_link(&self, fingerprint: [u8; 32]) -> bool {
+    pub fn has_calendar_links(&self) -> bool {
         self.inner
-            .rejected_calendar_links
+            .calendar_links
             .lock()
-            .is_ok_and(|mut rejected| rejected.remove(&fingerprint).is_some())
+            .is_ok_and(|links| !links.is_empty())
+    }
+
+    /// Keeps `link` as its person's calendar link, replacing any earlier one. Call
+    /// [`Self::persist_calendar_links`] after, so the change survives a restart.
+    pub fn set_calendar_link(&self, link: CalendarLink) {
+        let Ok(mut links) = self.inner.calendar_links.lock() else {
+            tracing::error!("calendar links lock poisoned");
+            return;
+        };
+        links.insert(link.user_id(), link);
+    }
+
+    /// Deletes the person's calendar link, returning it if there was one.
+    pub fn remove_calendar_link(&self, user_id: UserId) -> Option<CalendarLink> {
+        let Ok(mut links) = self.inner.calendar_links.lock() else {
+            tracing::error!("calendar links lock poisoned");
+            return None;
+        };
+        links.remove(&user_id)
+    }
+
+    /// Deletes `link` only if it is still its person's current link, so a sync that failed
+    /// with an older link never deletes a newer one. Returns whether it was deleted.
+    pub fn remove_calendar_link_if_current(&self, link: &CalendarLink) -> bool {
+        let Ok(mut links) = self.inner.calendar_links.lock() else {
+            tracing::error!("calendar links lock poisoned");
+            return false;
+        };
+        if links.get(&link.user_id()) == Some(link) {
+            links.remove(&link.user_id());
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Puts back the calendar links read when the server started.
+    pub fn restore_calendar_links(&self, links: Vec<CalendarLink>) {
+        for link in links {
+            self.set_calendar_link(link);
+        }
+    }
+
+    /// Saves every calendar link with an atomic write-and-rename, in a file only the server's
+    /// own user can read.
+    pub async fn persist_calendar_links(&self) {
+        let Some(path) = self.inner.config.calendar_links_path.as_deref() else {
+            return;
+        };
+        // An async mutex is the intended tool for serializing async file writes.
+        let _writing = self.inner.links_lock.lock().await;
+        // The guard is dropped before the write below awaits, since no lock may cross an await.
+        let links: Vec<CalendarLink> = {
+            let Ok(links) = self.inner.calendar_links.lock() else {
+                tracing::error!("calendar links lock poisoned");
+                return;
+            };
+            links.values().cloned().collect()
+        };
+        if let Err(err) = write_private_json_atomically(path, &links).await {
+            tracing::error!(error = %err, path = %path.display(), "failed to save calendar links");
+        }
     }
 
     /// Executes a read-only closure against the in-memory [`BoardState`].
@@ -393,6 +451,34 @@ pub async fn load_daily_totals(
     }
 }
 
+/// Loads the calendar links saved by the previous run. A file that cannot be parsed is moved
+/// aside rather than overwritten, and the server starts with sync off for everyone.
+///
+/// # Errors
+///
+/// Returns the I/O error if the file exists but cannot be read or moved aside.
+pub async fn load_calendar_links(path: &Path) -> Result<Vec<CalendarLink>, std::io::Error> {
+    let bytes = match tokio::fs::read(path).await {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(links) => Ok(links),
+        Err(err) => {
+            let aside = path.with_extension(format!("corrupt-{}.json", Timestamp::now().as_secs()));
+            tokio::fs::rename(path, &aside).await?;
+            tracing::warn!(
+                error = %err,
+                path = %path.display(),
+                moved_to = %aside.display(),
+                "calendar links file was unreadable and has been moved aside"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 /// Saves the live board for the next start, replacing any older save atomically.
 ///
 /// # Errors
@@ -436,6 +522,38 @@ pub async fn take_board_snapshot(path: &Path, now: Timestamp) -> Option<BoardSna
         return None;
     }
     Some(snapshot)
+}
+
+/// Like [`write_json_atomically`], but the file is readable only by the server's own user,
+/// since it holds the refresh tokens of calendar links.
+async fn write_private_json_atomically<T: Serialize + Sync>(
+    path: &Path,
+    value: &T,
+) -> Result<(), std::io::Error> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let tmp_path = path.with_extension("json.tmp");
+    tokio::fs::write(&tmp_path, bytes).await?;
+    restrict_to_owner(&tmp_path).await?;
+    tokio::fs::rename(&tmp_path, path).await
+}
+
+/// Makes a file readable and writable by its owner only.
+#[cfg(unix)]
+async fn restrict_to_owner(path: &Path) -> Result<(), std::io::Error> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await
+}
+
+/// Other platforms keep the folder's permissions; production runs on Linux.
+#[cfg(not(unix))]
+async fn restrict_to_owner(_path: &Path) -> Result<(), std::io::Error> {
+    Ok(())
 }
 
 async fn write_json_atomically<T: Serialize + Sync>(

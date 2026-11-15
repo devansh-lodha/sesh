@@ -79,7 +79,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     );
     let _ = write!(
         html,
-        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, asks, and maybes delete themselves when they end, names included. Nothing about you is kept.</p></section>"#
+        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, asks, and maybes delete themselves when they end, names included. Nothing else about you is kept, apart from your calendar link while calendar sync is on.</p></section>"#
     );
 
     render_page(
@@ -196,13 +196,13 @@ fn render_calendar_sync(html: &mut String, sync: CalendarSync) {
                 r#"<a class="switch" href="{}" {LABELLED} aria-checked="false">{KNOB}</a>"#,
                 calendar_connect_href("/you")
             ),
-            "Sesh adds a calendar called Sesh to your Google account, with each sesh you host or join and a reminder 10 minutes before. Entries name no one.",
+            "Sesh adds a calendar called Sesh to your Google account, with each sesh you host or join and a reminder 10 minutes before. Entries name no one, and one switch covers all your devices.",
         ),
         CalendarSync::On => (
             format!(
                 r#"<form method="post" action="/you/calendar/off"><input type="hidden" name="next" value="/you"><button class="switch" type="submit" {LABELLED} aria-checked="true">{KNOB}</button></form>"#
             ),
-            "Your seshes appear in the Sesh calendar. Turning this off keeps the calendar but stops updating it.",
+            "Your seshes appear in the Sesh calendar, from every device you use. Turning this off stops it everywhere and keeps the calendar.",
         ),
     };
     let _ = write!(

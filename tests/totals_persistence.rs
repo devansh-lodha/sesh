@@ -1,8 +1,10 @@
-//! Daily totals persistence: saved atomically, and an unreadable file is kept, never overwritten.
+//! What outlives a restart on disk: daily totals saved atomically, an unreadable file kept and
+//! never overwritten, and calendar links kept in a file only the server can read.
 
 use std::path::PathBuf;
 
 use sesh::domain::{Description, FirstName, Place, PostSeshInput, SeatCapacity, Timestamp, UserId};
+use sesh::http::google_calendar::CalendarLink;
 use sesh::{AppConfig, AppState, state};
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
@@ -107,4 +109,48 @@ async fn persisted_totals_round_trip_through_disk() {
         !path.with_extension("json.tmp").exists(),
         "the temporary file is renamed into place, never left behind"
     );
+}
+
+#[tokio::test]
+async fn calendar_links_are_saved_privately_and_read_back_after_a_restart() {
+    // Arrange
+    let scratch = support::ScratchDir::new("calendar-links");
+    let path = scratch.path().join("calendar_links.json");
+    let mut config = AppConfig::for_testing();
+    config.calendar_links_path = Some(path.clone());
+    let secret = config.hmac_secret;
+    let app_state = AppState::new(config);
+    let link = CalendarLink::new(
+        UserId::from_verified_subject("asha@iitgn.ac.in", &secret),
+        String::from("cal-1@group.calendar.google.com"),
+        String::from("1//refresh-token"),
+    );
+
+    // Act
+    app_state.set_calendar_link(link.clone());
+    app_state.persist_calendar_links().await;
+    let read_back = state::load_calendar_links(&path)
+        .await
+        .expect("the saved links are readable");
+
+    // Assert
+    assert_eq!(
+        read_back,
+        vec![link],
+        "a link saved before a restart comes back after it"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let mode = std::fs::metadata(&path)
+            .expect("the links file exists")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "only the server's own user can read the refresh tokens in the file"
+        );
+    }
 }
