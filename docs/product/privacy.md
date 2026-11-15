@@ -9,7 +9,7 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | What | Where it lives | How long | Who sees it |
 | --- | --- | --- | --- |
 | Email address | Checked during sign-in only | Never stored | Nobody |
-| Account ID | A keyed hash of Google's stable account number, in the session cookie and on the board | As long as the session, and on the board while the person's sesh, seat, maybe, or ask is active | The server only |
+| Account ID | A keyed hash of Google's stable account number, in the session cookie and on the board | As long as the session, on the board while the person's sesh, seat, maybe, or ask is active, and beside their calendar link while calendar sync is on | The server only |
 | First name, or the chosen single word | The session cookie, and the board while active | As above | The host and the seat holders of the same sesh |
 | Sesh: line, place, how to find you, times, room | Board | Until it ends or is cancelled | Everyone sees the line, place, times, and room left; seat holders also see how to find the host and the host's first name |
 | Seat: holder, arrival time, status | Board | Until it is freed or the sesh ends | The host sees the holder's first name and arrival time |
@@ -20,7 +20,7 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | Notice | Board, for its one recipient | Shown once, then deleted; unseen ones expire after an hour, except a hosted-ask notice, which stays until seen or the sesh ends | The recipient |
 | Feedback note | Sent to the team's sheet | Sesh keeps no copy; the sheet keeps the text until the team deletes it | The team |
 | Feedback times | Server memory, per account: when each note was sent, never the note | One hour, to limit notes to five an hour | Nobody |
-| Refused calendar links | Server memory: a one-way fingerprint of a calendar link Google stopped accepting, with no account or name | One day, so the next page can clear that link | Nobody |
+| Calendar link: the Sesh calendar's ID and a Google refresh token that reaches only that calendar | A file on the server, readable only by the server, under the account ID | Until the person turns calendar sync off, ends all their activity, or Google stops accepting it | Nobody; the server uses it only to update the person's Sesh calendar |
 | Daily totals: seshes, seats, arrivals, asks posted, asks hosted | A file on the server | Kept to evaluate the pilot | The team |
 | Saved board across a restart | A file on the server | Written when the server stops, deleted once the next start is listening, ignored if older than 15 minutes | Nobody |
 | Server logs | The server's system journal | Per the server's journal settings | Operators; logs never contain emails, names, tokens, or cookies |
@@ -35,7 +35,7 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | `sesh_pic` | The address of the person's Google photo, signed | 7 days | Cleared at sign-out; the photo is shown only to its owner |
 | `sesh_welcomed` | That How Sesh works was seen | 1 year | |
 | `sesh_theme` | Light or Dark | 1 year | Absent means a first visit, which starts dark |
-| `sesh_gcal` | The Google Calendar permission and the Sesh calendar's ID, signed and tied to the person | 1 year, or until the switch is turned off or the person signs out | HttpOnly; useless without the server's Google client secret |
+| `sesh_gcal` | Only on a device that turned sync on before 15 Nov 2026: the calendar link from when it was kept per device, signed and tied to the person | Read once on the next visit, moved to the account, and cleared | HttpOnly; useless without the server's Google client secret |
 | `sesh_gcal_sync` | When this device last synced the calendar | 2 minutes | Keeps page loads from syncing more than once every two minutes |
 
 ## Outside services

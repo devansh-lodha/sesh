@@ -18,6 +18,7 @@ Inputs carry labels and no example text, so the words people post are their own.
 - Surfaces: hierarchy comes from tonal layers (canvas, elevated surface, recessed control track, hairline separator) in both appearances. Elevation is declared once, and cards never nest. Cards use a 24px radius and blocks 18px.
 - Colour: green marks live seshes and primary actions, indigo marks upcoming ones, and a neutral grey marks full ones. Amber warns and red marks destructive actions. Every text pair meets 4.5:1 contrast in both appearances.
 - Status: colour never works alone. Every state pairs its colour with a shape and a word, and arrival codes always appear in large type.
+- Nothing imitates a notification badge. The You button shows only the person's photo, with no dot: a dot reads as something waiting, and the activity at the top of the board already shows what they host or hold.
 - Never used: coloured side borders thicker than 1px, eyebrow labels above headings, section numbers, gradient text, or hard offset shadows.
 - Motion: short and quiet, with page cross-fades where the browser supports them. Reduced motion turns it off.
 

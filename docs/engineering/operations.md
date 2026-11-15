@@ -56,6 +56,7 @@ bash /srv/sesh/releases/<release>/activate.sh <release>
 
 - `/srv/sesh/data/daily_totals.json`: anonymous counts per day. Written atomically; an unreadable file is set aside, never overwritten.
 - `/srv/sesh/data/board_snapshot.json`: the live board, written at shutdown and deleted once the next start is listening. Ignored if older than 15 minutes.
+- `/srv/sesh/data/calendar_links.json`: the calendar link of each person with Google Calendar sync on, under their account ID. Mode 600, written atomically on every change, and set aside rather than overwritten if unreadable. Deleting it turns sync off for everyone; Google keeps their Sesh calendars.
 
 Nothing else is written. Release folders hold only the binary and `activate.sh`.
 

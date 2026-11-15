@@ -26,7 +26,7 @@ Keep this file lean. Add or change its rules only with the user's explicit appro
 Sesh exists to start in-person meetings and then step back. Every change keeps these; the reasons are in `docs/reasoning/principles.md`. If a request needs to cross one, stop, name the conflict, and ask.
 
 - The app only gets people to an in-person meeting. Once they meet, it shows the time left and nothing else.
-- Sesh keeps only what a live sesh needs and deletes it when the sesh ends. The only lasting data is anonymous daily counts.
+- Sesh keeps only what a live sesh needs and deletes it when the sesh ends. The only lasting data is anonymous daily counts, and the calendar link of anyone who turns on calendar sync, kept until they turn it off.
 - No location: never request, read, or infer it. Places are typed words. No maps.
 - Every sesh and ask is visible to every signed-in IITGN account. Nothing filters by batch, branch, hostel, course, or year.
 - Posting asks what, where, when, and how many. Never expertise, levels, categories, or tags.
