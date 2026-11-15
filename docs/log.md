@@ -21,20 +21,21 @@ What happened, newest last. Each entry says what changed, what is open, and what
 
 - Started execution: notes and agent setup first, then CI, the teammates' pull requests, the product changes, and the review fixes.
 - Replaced AGENTS.md, sesh_spec.md, and plan.md with CLAUDE.md, `.claude/rules/`, and the notes under `docs/`.
+- Opened everything as pull requests, merged in this order: #32 (CI), #22 (seat wording), #25 (maybe), #26 (seat stepper), #33 (review fixes), #34 (seat rules and wording), #35 (asks), #36 (Google Calendar), #38 (crate renamed to `sesh`), #39 (browser pass fixes), and #40 (desktop layout). #24 (README and USERS.md) and #37 (these notes) need only #32.
+- CI runs the latest stable Rust. Rust 1.100's clippy flagged one line in the existing tests, so #32 fixes it and every pull request above it starts green.
+- test-breaker broke seven of the new promises: S38, S63, S65, S66, S67, S69, and S70. The tests caught six. S67's test moved its clock by the same constant it checked, so cutting an ask's life to one day still passed; a new test pins the 7 days. S70 now says what the code does: once a sesh has started, its entry is never removed or marked Cancelled.
+- A browser pass at phone size, in light and dark, with three people posting, saving seats, saying maybe, asking, and hosting an ask, found four small interface slips, fixed in #39.
+- The two script fixes from #30 have no automated test, since the project has no JavaScript test runner. Both were checked in the browser by delaying and dropping responses: a refresh that arrives while someone types waits until they stop, and a dropped response to +15 min is never sent again.
+- The desktop window (#40) was checked at five sizes in both appearances with two people, from picking a sesh to the arrival code reaching the host's full-window badge. One slip, a banner covering a sheet's close button, was fixed before the pull request.
 
 ## Open threads
 
-- CI: checks on every pull request and push, deploy only from main after the checks pass. Once it merges, mark the check as required in branch protection.
-- Teammates' pull requests, aligned to our standards and merged:
-  - #22 keeps only the seat wording commit and closes #18.
-  - #26 becomes a stepper with no No limit.
-  - #25 is polished and merged with its empty-board message, closing #20.
-  - #24 is trimmed to the lean README, with USERS.md kept.
-  - #27 is closed with thanks.
-- Product changes: room for 1 to 20, the half-seat rule, the hosting limit of 3, the wording pass, Light and Dark starting dark, asks, learner wording on the post form and How Sesh works, automatic Google Calendar, the desktop layout, and the crate renamed to `sesh`.
-- Review fixes: #28 (save the board on shutdown even with a stalled request), #29 (closed by the calendar work), all six items in #30, then a summary on #31.
-- Replies: #21 and #27 now; #19 once calendar sync is live. Delete merged and stale branches afterwards.
-- Google Cloud: enable the Google Calendar API on the sign-in project before calendar sync ships. It reuses the sign-in redirect address, so the OAuth client needs no change.
+- Approvals: each pull request needs one approval from someone other than its last pusher. Merge bottom-up in the order above.
+- CI: once #32 merges, mark the `check` job as a required status check on main.
+- Feedback secret: set `SESH_FEEDBACK_SECRET` on the server first, then add the same value as the `SECRET` script property and redeploy the Apps Script. The script refuses notes only once `SECRET` is set.
+- Google Cloud: enable the Google Calendar API on the sign-in project before #36 deploys. It reuses the sign-in redirect address, so the OAuth client needs no change. Then try calendar sync with a real IITGN account, since a Workspace admin setting could block it.
+- Replies: post the replies on #21 and #27 and close them. Reply on #19 and close it once calendar sync is live. Summarize the fixes on #31 once #33 merges.
 - Monday 16 Nov: four more user sessions logged in USERS.md, and a timed feature request from outside the team, handled with the new-feature skill.
+- Branches: delete merged and stale branches once the stack is in (feat/sesh-updates, fix/code-review-issues, fix/ui-layout, class20-test-breaker, class20-claude-md, feat/hosted-history, feat/campus-map).
 - Reference: a compiled reference on learning and technology will go under `docs/reference/` once it is generated, and [reasoning/theory.md](reasoning/theory.md) will then be refined from it.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.

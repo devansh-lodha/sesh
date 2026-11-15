@@ -8,13 +8,13 @@ Every row of SPEC.md is one checkable promise with a fixed ID (S1, S2, ...) and 
 
 ## Layers
 
-On 15 Nov 2026 the suite held 124 tests, all passing.
+On 15 Nov 2026 the suite held 126 tests, all passing.
 
 | Layer | Where | What it proves |
 | --- | --- | --- |
-| Rules and timers | `tests/domain_lifecycle.rs` (46) | Every rule, limit, and timer, with synthetic timestamps and no sleeping: seats, maybes, asks, codes, notices, and the half-seat rule |
+| Rules and timers | `tests/domain_lifecycle.rs` (47) | Every rule, limit, and timer, with synthetic timestamps and no sleeping: seats, maybes, asks, codes, notices, and the half-seat rule |
 | Concurrency | `tests/concurrency.rs` (1) | Two people can never both get the last seat |
-| HTTP flows | `tests/http_flows.rs` (42) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, feedback, asks, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
+| HTTP flows | `tests/http_flows.rs` (43) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, feedback, asks, the wide-screen markers, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
 | Calendar sync | `tests/calendar_sync.rs` (8) | Connecting, entry content, leaving, cancelling, switching off, the two-minute limit, a refused link, and declined access, against a local stand-in for Google's token, revoke, and Calendar endpoints |
 | Invariants | `tests/invariants.rs` (1) | 64 seeded runs of 400 random actions by six people. After every step: nobody holds two seats, no sesh overfills, no host overlaps or sits in their own sesh, removed people stay out, nothing outlives its end, and no notice dangles. Each run also survives a save and restore unchanged |
 | Restarts | `tests/restart.rs` (6) | The saved board comes back, is deleted once read, is ignored when stale, survives a start that cannot listen, is saved even while an upload is stalled, and ids never repeat after a start with no saved board |
@@ -33,7 +33,7 @@ New features add their tests to the matching layer.
 
 ## Honest tests
 
-A passing test proves little if it would also pass with the promise broken. The test-breaker agent checks this: given one statement, it makes the smallest change in `src/` that breaks the promise, runs the suite, records whether any test noticed, and restores the code. When nothing notices, it describes the test to add. In the 14 Nov code review, the reviewers broke five promises on purpose and the tests caught four.
+A passing test proves little if it would also pass with the promise broken. The test-breaker agent checks this: given one statement, it makes the smallest change in `src/` that breaks the promise, runs the suite, records whether any test noticed, and restores the code. When nothing notices, it describes the test to add. In the 14 Nov code review, the reviewers broke five promises on purpose and the tests caught four. On 15 Nov, test-breaker broke seven of the new promises and the tests caught six. The miss, S67, came from a test that moved its clock by the same constant it checked, so cutting an ask's life to a day still passed; a test pinned to 7 days now catches it.
 
 ## In the browser
 

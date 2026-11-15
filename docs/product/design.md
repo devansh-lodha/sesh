@@ -34,13 +34,13 @@ Inputs carry labels and no example text, so the words people post are their own.
 
 A laptop adds width and a pointer, but Sesh still has only two places to go: the board and You. A sidebar would be furniture, so desktop keeps one window and uses the width for what people actually do there: compare seshes while reading one.
 
-- The board and the chosen sesh or ask sit side by side. Picking a row on the left opens its detail on the right without losing your place, the address updates, and Back works.
+- From 1024px wide, the board and the chosen sesh or ask sit side by side. Picking a row on the left opens its detail on the right without losing your place. The address updates, Back and Forward step through picks, and a reload or shared link rebuilds the window around the page.
 - One toolbar holds Sesh, search when the board is busy, Post, and your photo for You.
-- Post and You open as sheets over the board.
+- Post and You open as sheets over the board. A refused post stays in its sheet with everything typed, and joining or saying I'd join keeps the pane.
 - The host badge and the in-sesh timer fill the window. A laptop open on a library table makes a good badge.
-- Keyboard: N to post, / to search, Esc to close a sheet. Every control shows a clear focus ring, and pointer hover gets quiet feedback.
+- Keyboard: N to post, / to search, Esc to close a sheet or the pane, with focus going back to the row it came from. None of them fire while typing. Every control shows a clear focus ring, and pointer hover gets quiet feedback.
 - Glass stays on the toolbar and sheets only.
-- Without scripts, every row and button is a plain link or form that opens its own page.
+- Without scripts, every row and button is a plain link or form that opens its own page, and the board stays one column.
 
 ## Wording
 
@@ -76,4 +76,4 @@ How Sesh works and the post form both say plainly that people can post what they
 
 ## Browsers
 
-Sesh works in every current browser on phones and computers: Chrome, Safari, Firefox, Edge, and Samsung Internet. Each newer feature is detected and paired with a plain fallback: the native dialog, the screen wake lock, form submit helpers, background blur, `:has()`, and small-viewport units. Inside other apps' built-in browsers, where Google refuses sign-in, the sign-in screen says so and offers to open the page in a real browser.
+Sesh works in every current browser on phones and computers: Chrome, Safari, Firefox, Edge, and Samsung Internet. Each newer feature is detected and paired with a plain fallback: the native dialog, the screen wake lock, form submit helpers, background blur, `:has()`, and small-viewport units. Inside other apps' built-in browsers, where Google refuses sign-in, the sign-in screen says so and offers to open the page in a real browser. The desktop window needs the `scripting` media feature (Chrome 120, Safari 17, Firefox 113, and later); older browsers keep the plain wide board, where everything still works.

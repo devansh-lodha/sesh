@@ -43,7 +43,7 @@ src/
 ├── views.rs
 └── views/
     ├── assets.rs          Compiled-in assets and their content-hash version
-    ├── layout.rs          Page shell, back and sheet chrome, notices, confirm sheet, escaping, icons, shared components
+    ├── layout.rs          Page shell, back and sheet chrome, where a page opens on a wide screen, notices, confirm sheet, escaping, icons, shared components
     ├── auth.rs            Sign-in and How Sesh works
     ├── board.rs           The board: urgent item, live, upcoming, asks, search when busy
     ├── post.rs            Post sheet in Host and Ask modes, keeping values after an error
@@ -58,7 +58,7 @@ src/
     └── offline.rs         The page the service worker shows offline
 assets/
 ├── app.css                Design tokens for Light and Dark, Liquid Glass, components, motion
-├── app.js                 Live refresh, countdowns, confirm sheet, wake lock, theme, share, small helpers
+├── app.js                 Live refresh, countdowns, confirm sheet, wake lock, theme, share, the wide-screen window, small helpers
 ├── icons.svg              One-stroke icon sprite
 ├── sw.js                  Service worker: offline page and notification taps
 └── icon*.png, icon.svg    App icons for the manifest and home screens
@@ -121,7 +121,7 @@ Every response carries a strict content security policy (scripts, styles, and fo
 
 ## Client
 
-`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, quick end labels that follow a later start, banners that leave on their own, the device's 24-hour clock preference, the in-app browser hint on sign-in, and on desktop the side-by-side board and detail. A post that fails in transit is never sent again, so an action never applies twice; the page says Sesh could not be reached, and live updates show the real state once the connection is back. Each newer API is feature-detected with a fallback, and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid versions).
+`assets/app.js` is progressive enhancement: every screen works as plain links and forms without it. It adds the confirm sheet (a native `<dialog>`, since in-app browsers suppress `window.confirm`), the screen wake lock on the host badge, instant theme switching, quick end labels that follow a later start, banners that leave on their own, the device's 24-hour clock preference, the in-app browser hint on sign-in, and the wide-screen window. Each page says where it belongs with a `data-wide` marker: a sesh or ask opens in the pane beside the list, and Post and You open in a sheet over it. Pages are fetched, parsed, and moved in as nodes, never as HTML strings, so the strict content security policy holds. A post that fails in transit is never sent again, so an action never applies twice; the page says Sesh could not be reached, and live updates show the real state once the connection is back. Each newer API is feature-detected with a fallback, and CSS pairs newer features with older equivalents (`svh` with `vh`, `overflow-wrap: anywhere` with `break-word`, `:has()` and `backdrop-filter` with solid versions).
 
 ## Restarts
 
