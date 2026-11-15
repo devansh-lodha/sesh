@@ -61,7 +61,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S35 | Thousands of random actions never overfill a sesh, give anyone two seats, overlap one host's seshes, or let a removed person back in, and a save and restore changes nothing. | invariants::random_actions_never_break_the_boards_promises |
 | S36 | Leaving and rejoining a sesh never brings fresh code tries. | domain_lifecycle::leaving_and_rejoining_does_not_reset_the_code_tries |
 | S37 | Arrival is confirmed, and Can't find host reported, only after the host checks in. | domain_lifecycle::arrival_and_cant_find_host_wait_for_the_host_to_check_in |
-| S38 | A person can have at most 3 seshes on the board at once. | domain_lifecycle::a_fourth_sesh_on_the_board_is_refused |
+| S38 | A person can have at most 3 seshes on the board at once. | domain_lifecycle::a_fourth_sesh_on_the_board_is_refused, invariants::random_actions_never_break_the_boards_promises |
 | S39 | A post that fails says why and keeps everything typed, including a custom end time. | http_flows::failed_post_keeps_a_custom_end_time_instead_of_resetting_it |
 | S40 | Feedback reaches the team without the sender's name, Sesh keeps no copy, and a note that cannot be sent stays in the box. | http_flows::feedback_reaches_the_team_without_a_name_and_is_not_kept, http_flows::feedback_that_cannot_be_sent_keeps_the_note_and_says_why, http_flows::feedback_box_is_hidden_when_there_is_nowhere_to_send_it |
 | S41 | Live updates are sent only to signed-in people. | http_flows::live_updates_are_refused_to_people_who_are_signed_out |

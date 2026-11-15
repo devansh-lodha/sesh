@@ -25,8 +25,8 @@ mod support {
     const PEOPLE: [&str; 6] = ["Asha", "Kabir", "Meera", "Rohan", "Zoya", "Dev"];
     /// Unseen notices kept per person, as the board promises.
     const MAX_NOTICES: usize = 10;
-    /// Seshes one person can have on the board at once, as the board promises.
-    const MAX_HOSTED: usize = 10;
+    /// Seshes one person can have on the board at once, as the board promises (S38).
+    const MAX_HOSTED: usize = 3;
 
     /// xorshift64*: tiny, deterministic, and good enough to explore the state space.
     pub(crate) struct Rng(pub(crate) u64);
@@ -247,7 +247,7 @@ mod support {
             let hosted = board.seshes_hosted_by(person.id);
             assert!(
                 hosted.len() <= MAX_HOSTED,
-                "{at}: nobody has more than ten seshes on the board"
+                "{at}: nobody has more than three seshes on the board"
             );
             let live_hosted = hosted.iter().filter(|sesh| sesh.is_live()).count();
             assert!(
