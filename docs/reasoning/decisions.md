@@ -376,4 +376,6 @@ This crosses the rule that the only lasting data is anonymous counts, and we cha
 
 Instead of stopping a join only while the person's own sesh is live.
 
-A host of an upcoming 6 PM sesh could save a seat in someone else's 6 PM sesh, and someone holding a 6 PM seat could post or move their own sesh onto 6 PM. Either way two groups would expect the same person. Now a seat cannot overlap a sesh the person hosts, and a sesh they host cannot be posted, extended, or moved onto the time of their seat. Posting a sesh that starts now still gives up the seat, as before, since the host is at their own sesh from then on.
+A host of an upcoming 6 PM sesh could save a seat in someone else's 6 PM sesh, and someone holding a 6 PM seat could post or move their own sesh onto 6 PM. Either way two groups would expect the same person. Now a seat or a maybe in an upcoming sesh cannot overlap a sesh the person hosts, and a sesh they host cannot be posted, extended, or moved onto the time of their upcoming seat.
+
+Two cases needed care. A live sesh is for now: someone sitting in a long one leaves in time for their own sesh, and checking in to their own gives the seat up, so live seats never clash and a long sesh can still be joined. And another host can move their sesh onto the time of one their guest hosts. Refusing that would let a guest block a host, so the host's change stands, the clashing seat is freed, and its holder is told why. Posting a sesh that starts now still gives up the poster's seat, as before.
