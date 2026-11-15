@@ -34,9 +34,24 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - Replied to and closed #19 (answered by calendar sync), #21 and #27 (maps stay out), and #31 (the code review summary). The repo has no open issues or pull requests, and main is its only branch.
 - From using the live app, three more changes, in #42. Calendar sync turned on from a phone showed as off on the same person's laptop, and turning it on there would have made a second Sesh calendar, since Google's narrow permission cannot look a calendar up by name. The calendar link now lives on the server under the account, which changes the rule on lasting data (decision 53). Nobody can be booked in two places at once (S75, decision 54). The dot on the You photo is gone, since it read as a notification.
 
+## 2026-11-16
+
+- Stress-tested #42 before the final presentation: a security and logic review of account-wide calendar sync and the one-place rule, an interface audit of every screen at five sizes in both appearances, and a browser pass of every fix as three people.
+- Security: nothing critical. Fixed in #42: the stored calendar token no longer carries the sign-in scopes that read a name, email, or photo (S68); a refused or empty post never calls Google (S79); a links file the server cannot read at start is never overwritten, and the file is private from its first byte; an old device cookie seen without a session waits for a signed-in visit (S77); a failed sync tells only the person whose current link failed.
+- Logic: another host could still book someone twice by moving or stretching an upcoming sesh onto the time of a sesh one of its seat holders hosts. That seat is now freed and its holder told why (S78). The one-place rule covers upcoming seshes only, and maybe follows it (S75). The random-actions test now reschedules and says maybe, checks the rule, and holds each person to three seshes; it fails with either fix removed.
+- Interface: on phones the top strip frosted the large title as soon as a page moved, which looked like a blur over the top of the app. The page name now appears only once the title, or the board's whole title row, has passed under the strip. Also fixed: a live update no longer pushes the list down under the reader, the board and the sesh page count seats the same way, the check-in prompt comes first, days read "today" mid-sentence, the missing page follows the chosen appearance, and smaller fit, contrast, and touch-size slips at 320 and 375.
+- Known limits, left for after the presentation:
+  - Turning sync off can be undone by a second device that still carries an old `sesh_gcal` cookie from before #42, since the account then has no link and the cookie moves to it. Only people who turned sync on from two devices before the deploy can hit this.
+  - A turn-off the server cannot save comes back after a restart, and the person is not told.
+  - Reconnecting after deleting the Sesh calendar in Google reuses the deleted calendar, fails at once, and revokes the new grant.
+  - Two devices connecting at the same moment make two Sesh calendars.
+  - A calendar link has no expiry beyond turning sync off or ending all activity.
+- The learning and technology reference was compiled section by section, which left gaps flagged at the end of each section and repeated end notes. It is now one consistent document in #43, under `docs/reference/`.
+
 ## Open threads
 
-- #42: approve and merge, then turn calendar sync on from one device and check that a second device shows it on.
-- 15 and 16 Nov: log the sessions with people outside the team in USERS.md before the CS 437 acceptance run and presentation on 16 Nov. The run includes a timed feature request from outside the team, handled with the new-feature skill.
-- Reference: a compiled reference on learning and technology will go under `docs/reference/` once it is generated, and [reasoning/theory.md](reasoning/theory.md) will then be refined from it.
+- #42: approve and merge. After the deploy, open Sesh once on the device that turned calendar sync on, so its link moves to the account, then check that a second device shows sync on.
+- #43: approve and merge the reference, then refine [reasoning/theory.md](reasoning/theory.md) from it.
+- 16 Nov: log the sessions with people outside the team in USERS.md before the CS 437 acceptance run and presentation. The run includes a timed feature request from outside the team, handled with the new-feature skill.
+- After the presentation: the calendar sync limits listed on 16 Nov.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
