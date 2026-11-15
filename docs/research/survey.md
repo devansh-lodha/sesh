@@ -63,7 +63,7 @@ Only 9% would skip people. Most would look for a person, but the search runs thr
 | People outside my usual circle | 17% (11) |
 | No one | 16% (10) |
 
-83% had not learned in person with anyone outside their usual circle this semester.
+Two of the ten who ticked No one also ticked a group, so 8 learned with no one at all. 83% had not learned in person with anyone outside their usual circle this semester.
 
 ### Learning by being around someone
 
@@ -90,7 +90,7 @@ Only 9% would skip people. Most would look for a person, but the search runs thr
 | No time | 29% (16) |
 | Didn't want to seem behind | 20% (11) |
 
-86% of the 55 (47) named at least one social reason: awkwardness, doubt about the other person's openness, not wanting to bother them, or not wanting to seem behind. Only 9% (5) held back solely because they did not know who knew it. One student ticked both "Didn't want to seem behind" and "Hasn't happened to me"; they are counted with the 9.
+85% of the 55 (47) named at least one social reason: awkwardness, doubt about the other person's openness, not wanting to bother them, or not wanting to seem behind. Only 9% (5) held back solely because they did not know who knew it. One student ticked both "Didn't want to seem behind" and "Hasn't happened to me"; they are counted with the 9.
 
 ### Having something to show and not showing it
 
@@ -100,7 +100,7 @@ Only 9% would skip people. Most would look for a person, but the search runs thr
 
 | What stopped them | Share |
 | --- | --- |
-| Not sure I'm expert enough | 64% (33) |
+| Not sure I'm expert enough | 63% (33) |
 | Feels like showing off | 44% (23) |
 | No easy way to let people know | 23% (12) |
 | No time | 21% (11) |
@@ -185,7 +185,7 @@ These patterns are consistent with the problem described in [problem.md](problem
 - The barriers are mostly social. Not knowing who knows something matters, but almost everyone who held back also named awkwardness, doubt, or fear of seeming behind.
 - The knowledge is there. 81% have something they would show, and what stops them is feeling not expert enough or worrying about showing off, not selfishness: only 4% feared helping competitors.
 - Learning runs through existing circles: friends, batch, branch, hostel.
-- Faculty mirror students. Three of four would welcome more contact but doubt students are interested, while students doubt faculty would be open.
+- Faculty mirror students. All four say students rarely ask, and three would welcome more contact but are unsure students are interested. Among students who held back, 38% were unsure the other person would be open to it.
 - Belonging is lower among students who learned with no one and higher among those who reached beyond their circle.
 
 ## What the sample cannot show
@@ -197,5 +197,7 @@ These patterns are consistent with the problem described in [problem.md](problem
 - Belonging and learning beyond one's circle move together in these answers, but the survey cannot say which causes which.
 - Questions with several answers record what people ticked, not which reason mattered most.
 - It records what people say, not what they do. It describes campus life without Sesh, not what Sesh changes; [evaluation.md](evaluation.md) covers that.
+
+A recount from the export on 16 Nov 2026 corrected two rounding slips: 33 of 52 is 63%, not 64%, and 47 of 55 is 85%, not 86%. Older entries in [decisions.md](../reasoning/decisions.md) keep the figures they were written with.
 
 Related: [problem.md](problem.md), [evaluation.md](evaluation.md), [../reasoning/principles.md](../reasoning/principles.md).
