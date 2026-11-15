@@ -43,7 +43,7 @@ Someone who wants to learn something, but has no time or place in mind, can ask 
 1. Browse the board, or search the lines of seshes and asks.
 2. Open a sesh.
    - If it is live, tap the arrival time (5, 10, or 15 minutes) under On my way. This holds a seat for 15 minutes.
-   - If it is upcoming, tap Save me a seat. At most half the seats, rounded up, can be saved before the host checks in; the rest open when the sesh goes live. A saved seat shows the host's first name and the planned place. The 15-minute hold, the arrival code, and Can't find host all start when the host checks in, and seat holders are told when that happens.
+   - If it is upcoming, tap Save me a seat. At most half the seats, rounded up, can be saved before the host checks in; the rest open when the sesh goes live. The sesh page counts both, for example Room for 2 now, 1 at check-in, and the board shows the first number. A saved seat shows the host's first name and the planned place. The 15-minute hold, the arrival code, and Can't find host all start when the host checks in, and seat holders are told when that happens.
 3. Holding a seat, the joiner sees where, how to find the host, and the host's first name. The host sees the joiner's first name and arrival time.
 4. On arrival, the joiner enters their own 3-digit code, shown beside their name on the host's screen, or the host taps Arrived. Each code changes every minute and appears only at the host's table, so entering it shows the person who joined actually came. The seat is then held until the sesh ends.
 5. The app then shows only the time left and a reminder to put the phone away. Leave frees the seat.

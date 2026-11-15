@@ -177,8 +177,18 @@ fn seat_summary(sesh: &Sesh) -> String {
         }
         dots.push_str("</span>");
     }
+    // Before check-in, only some seats can be saved; saying both numbers keeps the page in
+    // step with the board, which counts the seats that can be saved now.
+    let now_free = sesh.seats_free_now();
     let words = if free == 0 {
         String::from("Full")
+    } else if now_free == 0 {
+        format!("Room for {free} at check-in")
+    } else if now_free < free {
+        format!(
+            "Room for {now_free} now, {} at check-in",
+            free.saturating_sub(now_free)
+        )
     } else {
         format!("Room for {free} more")
     };

@@ -4,8 +4,8 @@ use crate::domain::sesh::MAX_WRONG_CODES;
 use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp};
 use crate::views::calendar::{CalendarSync, calendar_action_link, calendar_offer, calendar_synced};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Wide, confirmed_action, escape_html, icon, place_label,
-    render_page, time_tag,
+    Chrome, Live, Page, PageContext, Wide, confirmed_action, day_phrase, escape_html, icon,
+    place_label, render_page, time_tag,
 };
 
 /// Everything the on-the-way screen shows.
@@ -124,7 +124,7 @@ fn render_hold(sesh: &Sesh, hold_expires: Timestamp, now: Timestamp) -> String {
         format!(
             r#"<div class="hold"><span class="hold-label">{clock}Seat saved</span><span class="hold-time">Starts {day} at {start}</span></div>"#,
             clock = icon("clock"),
-            day = sesh.start_at.format_ist_day(now),
+            day = day_phrase(sesh.start_at, now),
             start = time_tag(sesh.start_at),
         )
     } else {

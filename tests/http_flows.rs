@@ -735,6 +735,10 @@ async fn upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in() {
         "the sesh page says why its other seat cannot be saved yet"
     );
     assert!(
+        page.contains("Room for 1 at check-in"),
+        "the sesh page counts seats the way the board does, saying when the free one opens"
+    );
+    assert!(
         !page.contains(&format!(r#"action="/sesh/{sesh_id}/join""#)),
         "there is nothing to tap until check-in"
     );
@@ -945,6 +949,11 @@ async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     let theme = support::set_cookie(&light, "sesh_theme");
     let page = support::body_text(app.get("/", Some(&format!("{user}; {theme}"))).await).await;
     let you = support::body_text(app.get("/you", Some(&format!("{user}; {theme}"))).await).await;
+    let missing = support::body_text(
+        app.get("/no-such-page", Some(&format!("{user}; {theme}")))
+            .await,
+    )
+    .await;
 
     // Assert
     assert!(
@@ -959,6 +968,10 @@ async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     assert!(
         you.contains(r#"value="light" checked"#) && !you.contains("Automatic"),
         "the choice is Light or Dark, with no third option that follows the phone"
+    );
+    assert!(
+        missing.contains(r#"<html lang="en" data-theme="light">"#),
+        "a missing page keeps the chosen appearance too"
     );
 }
 

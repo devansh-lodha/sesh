@@ -2,7 +2,8 @@
 
 use crate::domain::Sesh;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, confirmed_action, escape_html, render_page, time_tag,
+    Chrome, Live, Page, PageContext, confirmed_action, day_phrase, escape_html, render_page,
+    time_tag,
 };
 
 /// Renders the check-in screen for a scheduled sesh.
@@ -38,7 +39,7 @@ pub fn render_checkin_screen(ctx: PageContext<'_>, sesh: &Sesh) -> String {
 </form>
 <div class="actions">{cancel}</div>"#,
         desc = escape_html(sesh.description.as_str()),
-        day = day_phrase(&sesh.start_at.format_ist_day(ctx.now)),
+        day = day_phrase(sesh.start_at, ctx.now),
         start = time_tag(sesh.start_at),
         place = escape_html(sesh.place.as_str()),
     );
@@ -55,12 +56,4 @@ pub fn render_checkin_screen(ctx: PageContext<'_>, sesh: &Sesh) -> String {
         ctx,
         &body,
     ))
-}
-
-/// Reads a day label mid-sentence: "today", "tomorrow", or "on Wed".
-fn day_phrase(label: &str) -> String {
-    match label {
-        "Today" | "Tomorrow" => label.to_lowercase(),
-        other => format!("on {other}"),
-    }
 }

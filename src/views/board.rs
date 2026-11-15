@@ -89,7 +89,7 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         } else {
             let _ = write!(
                 html,
-                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where. People nearby can walk over and join.</p><p class="secondary">Seshes show up here as soon as someone posts. To see how joining works, ask a friend to post one.</p><a class="button button-prominent" href="/post">Post a sesh</a></section>"#,
+                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where, and people nearby can walk over and join. To see how joining works, ask a friend to post one.</p></section>"#,
                 icon("now")
             );
         }
@@ -208,6 +208,20 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
         }
     }
 
+    // Checking in is the most urgent thing a host can do, so it comes before a seat they hold
+    // somewhere else.
+    for &sesh in view.hosted {
+        if sesh.can_check_in(now) {
+            return Some(capsule(
+                "activity-live",
+                format!("/sesh/{}/checkin", sesh.id),
+                "check",
+                String::from("Time to check in"),
+                escape_html(sesh.description.as_str()),
+            ));
+        }
+    }
+
     if let Some((sesh, seat)) = view.held {
         let desc = escape_html(sesh.description.as_str());
         return Some(match seat.status {
@@ -259,15 +273,6 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
                 "now",
                 format!("Hosting {desc}"),
                 sub,
-            ));
-        }
-        if sesh.can_check_in(now) {
-            return Some(capsule(
-                "activity-live",
-                format!("/sesh/{}/checkin", sesh.id),
-                "check",
-                String::from("Time to check in"),
-                desc,
             ));
         }
     }

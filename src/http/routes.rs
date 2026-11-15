@@ -322,6 +322,7 @@ async fn refuse_cross_site_posts(request: Request, next: Next) -> Response {
         let page = views::layout::render_error_page(
             StatusCode::FORBIDDEN,
             "that form came from another website, so Sesh did not act on it",
+            theme_of(request.headers()),
         );
         return (StatusCode::FORBIDDEN, Html(page)).into_response();
     }
@@ -393,12 +394,18 @@ fn is_cross_site(request: &Request) -> bool {
     host.is_none_or(|host| !origin_authority.eq_ignore_ascii_case(host))
 }
 
-async fn not_found() -> Response {
+async fn not_found(headers: HeaderMap) -> Response {
+    not_found_page(&headers)
+}
+
+/// The missing-page answer, in the appearance this browser chose.
+fn not_found_page(headers: &HeaderMap) -> Response {
     (
         StatusCode::NOT_FOUND,
         Html(views::layout::render_error_page(
             StatusCode::NOT_FOUND,
             "this page does not exist",
+            theme_of(headers),
         )),
     )
         .into_response()
@@ -446,11 +453,12 @@ async fn get_signin(
 
 async fn get_google_start(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<NextQuery>,
 ) -> Response {
     let config = state.config();
     let Some(google_config) = config.google.as_ref() else {
-        return not_found().await;
+        return not_found_page(&headers);
     };
     let flow = SignInFlow::start(&config.hmac_secret, auth::safe_next(query.next.as_deref()));
     let location = google::authorize_url(google_config, &flow.state, &flow.nonce);
@@ -469,7 +477,7 @@ async fn get_google_callback(
 ) -> Response {
     let config = state.config();
     let Some(google_config) = config.google.as_ref() else {
-        return not_found().await;
+        return not_found_page(&headers);
     };
     let now = Timestamp::now();
     let theme = theme_of(&headers);
@@ -573,7 +581,7 @@ async fn post_dev_signin(
 ) -> Response {
     let config = state.config();
     if !config.allows_dev_sign_in() {
-        return not_found().await;
+        return not_found_page(&headers);
     }
     let next = auth::safe_next(Some(&form.next)).to_owned();
     match AuthSession::from_iitgn_signin(&form.email, &form.first_name, &config.hmac_secret) {

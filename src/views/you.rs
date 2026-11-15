@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use crate::domain::{FirstName, Seat, SeatStatus, Sesh};
 use crate::views::calendar::{CalendarSync, calendar_connect_href};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Theme, Wide, confirmed_action, escape_html, icon, render_page,
-    time_tag,
+    Chrome, Live, Page, PageContext, Theme, Wide, confirmed_action, day_phrase, escape_html, icon,
+    render_page, time_tag,
 };
 
 /// Everything the You tab shows.
@@ -138,7 +138,7 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
                 format!("/sesh/{}/host", sesh.id),
                 format!(
                     "Hosting {} at {}",
-                    sesh.start_at.format_ist_day(now),
+                    day_phrase(sesh.start_at, now),
                     time_tag(sesh.start_at)
                 ),
             )
@@ -157,7 +157,7 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
                 format!("/sesh/{}/on-the-way", sesh.id),
                 format!(
                     "Seat saved, starts {} at {}",
-                    sesh.start_at.format_ist_day(now),
+                    day_phrase(sesh.start_at, now),
                     time_tag(sesh.start_at)
                 ),
             ),

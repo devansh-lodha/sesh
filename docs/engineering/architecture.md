@@ -113,7 +113,7 @@ Google's authorization-code flow with `hd=iitgn.ac.in`. The state, nonce, and re
 
 ### Live updates
 
-Every published change gets a version number and a scope (one sesh or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` answers only signed-in pages and is a long poll: it returns the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them and swap content in place without interrupting typing, taps, open sheets, or submits; a refresh held back by typing runs once the typing ends, and the check happens again just before the swap.
+Every published change gets a version number and a scope (one sesh or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` answers only signed-in pages and is a long poll: it returns the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them and swap content in place without interrupting typing, taps, open sheets, or submits; a refresh held back by typing runs once the typing ends, and the check happens again just before the swap. A swap keeps the row being read at the same place on screen, so a sesh posted above it does not push the list down.
 
 ### Security headers
 

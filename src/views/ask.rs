@@ -46,7 +46,7 @@ pub fn render_ask_screen(view: &AskView<'_>) -> String {
     if ask.asker == view.viewer {
         let _ = write!(
             html,
-            r#"<section class="section"><p class="callout">You asked for this. When someone hosts it, you'll see it here first.</p>{host_this}<p class="footnote">Know it yourself after all? You can host it too.</p>{}</section>"#,
+            r#"<section class="section"><p class="callout">You asked for this. When someone hosts it, you'll see it here first.</p>{host_this}<p class="footnote">Know it yourself after all? You can host it too.</p><div class="actions">{}</div></section>"#,
             confirmed_action(
                 &format!("/asks/{id}/remove"),
                 "Remove ask",

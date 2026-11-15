@@ -8,7 +8,7 @@ Sesh should feel like a calm, native phone app: familiar controls, clear states,
 
 The look follows current iOS (iOS 27). Content sits on calm, solid surfaces in inset grouped lists. Liquid Glass appears only on the floating layer, where it has something to refract: the Post and You buttons, banners, alerts, sheets, and the desktop toolbar. Each glass surface falls back to a solid one when transparency is reduced or unsupported.
 
-Light and Dark are composed separately rather than inverted. A switch on You picks one, and the device remembers it; a first visit starts dark.
+Light and Dark are composed separately rather than inverted. A switch on You picks one, and the device remembers it; a first visit starts dark. Pages render in the chosen appearance from the first paint, the missing-page screen included; only a rare server-failure page keeps the dark start.
 
 Inputs carry labels and no example text, so the words people post are their own. Clutter stays low: no stacked explanations, no decorative sections, no lists of rules on screen.
 
@@ -27,6 +27,8 @@ Inputs carry labels and no example text, so the words people post are their own.
 - The board is the home screen. A title row holds the Sesh mark, a feedback pill while the pilot runs, and your photo, which opens You. Below it come the one thing that needs you, then live seshes, upcoming seshes, and asks. Search appears when the board is busy.
 - A floating glass Post button opens the Post sheet, with Host and Ask modes at the top.
 - Sesh detail, ask detail, check-in, and You open one level down with a back button.
+- Scrolling slides the large title away under the top strip, which shows the page name only once the title, or the board's whole title row, has passed beneath it.
+- A live update keeps the row being read at the same place on screen, so a sesh posted above it never pushes the list down.
 - Confirmations (ending, cancelling, removing someone, giving up a seat) appear once, as an alert-style glass sheet.
 - The host badge fills the screen with large arrival codes and keeps the display awake, so the phone can sit on the table as a sign.
 - The in-sesh screen shows the time left, a reminder to put the phone away, and Leave. Nothing else.
@@ -39,8 +41,8 @@ A laptop adds width and a pointer, but Sesh still has only two places to go: the
 - One toolbar holds Sesh, search when the board is busy, Post, and your photo for You.
 - Post and You open as sheets over the board. A refused post stays in its sheet with everything typed, and joining or saying I'd join keeps the pane.
 - The host badge and the in-sesh timer fill the window. A laptop open on a library table makes a good badge.
-- Keyboard: N to post, / to search, Esc to close a sheet or the pane, with focus going back to the row it came from. None of them fire while typing. Every control shows a clear focus ring, and pointer hover gets quiet feedback.
-- Glass stays on the toolbar and sheets only.
+- Keyboard: N to post, / to search, Esc to close a sheet or the pane, with focus going back to the row it came from. None of them fire while typing. Every control shows a clear focus ring (plain list fields tint their label instead), and pointer hover gets quiet feedback.
+- Glass stays on the toolbar and sheets only. As the pane scrolls, content fades out under its Close and Share buttons.
 - Without scripts, every row and button is a plain link or form that opens its own page, and the board stays one column.
 
 ## Wording
