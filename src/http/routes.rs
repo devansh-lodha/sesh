@@ -1260,7 +1260,7 @@ async fn get_sesh_detail(
             } else if let Some(hosted) = board
                 .seshes_hosted_by(user_id)
                 .into_iter()
-                .find(|hosted| hosted.overlaps(sesh.start_at, sesh.end_at))
+                .find(|hosted| sesh.is_scheduled() && hosted.overlaps(sesh.start_at, sesh.end_at))
             {
                 JoinState::HostingThen { hosted }
             } else if sesh.is_full() {
