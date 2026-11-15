@@ -97,6 +97,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S77 | A calendar link a device kept from before sync belonged to the account moves to the account on that device's next signed-in visit, and the device's copy is cleared. | google_calendar::a_device_link_from_before_moves_to_the_account, google_calendar::a_device_link_from_before_reads_back_only_for_its_own_person |
 | S78 | When a host moves or stretches an upcoming sesh onto the time of a sesh one of its seat holders hosts, that seat is freed and its holder is told why; the host's change always stands. | domain_lifecycle::another_hosts_new_time_frees_a_seat_that_clashes_with_your_own_sesh, invariants::random_actions_never_break_the_boards_promises |
 | S79 | A calendar sync follows only an action that changed the board, or a page load at most every two minutes per device, so refused actions never call Google. | calendar_sync::a_post_that_changes_nothing_starts_no_sync |
+| S80 | Calendar syncs for one person run one at a time, each planned from the board as it is when it starts, so a sync from an earlier page load never cancels or removes an entry that a later action added. | calendar_sync::a_sync_planned_before_a_post_never_cancels_the_new_entry, calendar_sync::sync_follows_the_account_to_every_device |
 
 ## Measured by hand, not yet a statement
 

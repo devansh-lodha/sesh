@@ -1,6 +1,8 @@
 //! Google Calendar sync against a local stand-in for Google's token, revoke, and Calendar
 //! endpoints: connecting, what entries carry, how they follow the board, and switching off.
 
+use std::time::Duration;
+
 use axum::http::StatusCode;
 
 use sesh::domain::Timestamp;
@@ -44,6 +46,9 @@ mod support {
         pub(crate) revoked: Vec<String>,
         /// How many times Sesh listed a calendar's entries.
         pub(crate) lists: u32,
+        /// When set, the next listing waits this long before reading the entries, so a test
+        /// can act while a sync is still reading the calendar.
+        pub(crate) pause_next_list: Option<Duration>,
     }
 
     pub(crate) type Shared = Arc<Mutex<Fake>>;
@@ -158,11 +163,22 @@ mod support {
         if !signed_in(&headers) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
-        let mut fake = shared.lock().expect("fake lock");
-        fake.lists = fake.lists.saturating_add(1);
+        let pause = {
+            let mut fake = shared.lock().expect("fake lock");
+            fake.lists = fake.lists.saturating_add(1);
+            fake.pause_next_list.take()
+        };
+        if let Some(pause) = pause {
+            tokio::time::sleep(pause).await;
+        }
         let mut items: Vec<Value> = Vec::new();
-        let stored = fake.events.get(&cal).cloned().unwrap_or_default();
-        drop(fake);
+        let stored = shared
+            .lock()
+            .expect("fake lock")
+            .events
+            .get(&cal)
+            .cloned()
+            .unwrap_or_default();
         for event in stored.into_values() {
             if field(&event, "status") != "cancelled" {
                 items.push(event);
@@ -315,6 +331,16 @@ mod support {
     }
 
     /// The live (not deleted) entry whose title is exactly `title`.
+    /// Waits until Sesh has listed the calendar `count` times in all, for at most two seconds.
+    pub(crate) async fn wait_for_lists(shared: &Shared, count: u32) {
+        for _ in 0..200_u32 {
+            if shared.lock().expect("fake lock").lists >= count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     pub(crate) fn entry_titled(shared: &Shared, title: &str) -> Option<Value> {
         entries(shared)
             .into_iter()
@@ -695,6 +721,30 @@ async fn turning_off_withdraws_access_on_every_device_and_signing_out_leaves_syn
     assert_eq!(
         calendars, 2,
         "each Sesh calendar stays in the account; nothing deletes it"
+    );
+}
+
+#[tokio::test]
+async fn a_sync_planned_before_a_post_never_cancels_the_new_entry() {
+    // Arrange
+    let (google, fake) = support::fake_google().await;
+    let app = support::test_app(&google);
+    let phone = app.session("asha@iitgn.ac.in", "Asha");
+    let laptop = app.session("asha@iitgn.ac.in", "Asha");
+    app.connect(&phone, "grant-ok").await;
+    let lists_so_far = fake.lock().expect("fake lock").lists;
+    fake.lock().expect("fake lock").pause_next_list = Some(Duration::from_millis(400));
+
+    // Act: a page load starts a sync that is still reading the calendar when the post lands.
+    drop(app.get("/you", &laptop).await);
+    support::wait_for_lists(&fake, lists_so_far.saturating_add(1)).await;
+    app.post_upcoming(&laptop, "Pottery+wheel+basics", 120)
+        .await;
+
+    // Assert
+    assert!(
+        support::entry_titled(&fake, "Hosting: Pottery wheel basics").is_some(),
+        "a sync planned before the post never marks the new sesh cancelled"
     );
 }
 

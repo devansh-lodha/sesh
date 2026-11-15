@@ -487,16 +487,14 @@ async fn keep_link(
     let user_id = link.user_id;
     state.set_calendar_link(link.clone());
     state.persist_calendar_links().await;
-    if let Some(plan) = plan_for(state, user_id) {
-        spawn_sync(
-            state,
-            google,
-            link,
-            Some(plan),
-            Some(access),
-            AfterSync::Keep,
-        );
-    }
+    spawn_sync(
+        state,
+        google,
+        link,
+        Reconcile::FromBoard,
+        Some(access),
+        AfterSync::Keep,
+    );
     state.flash(
         user_id,
         now,
@@ -538,11 +536,11 @@ pub async fn turn_off(state: &AppState, user_id: UserId, last_sync: LastSync) ->
     if let Some(link) = state.remove_calendar_link(user_id) {
         state.persist_calendar_links().await;
         if let Some(google) = config.google.clone() {
-            let plan = match last_sync {
-                LastSync::Run => plan_for(state, user_id),
-                LastSync::Skip => None,
+            let reconcile = match last_sync {
+                LastSync::Run => Reconcile::FromBoard,
+                LastSync::Skip => Reconcile::Skip,
             };
-            spawn_sync(state, google, link, plan, None, AfterSync::Revoke);
+            spawn_sync(state, google, link, reconcile, None, AfterSync::Revoke);
         }
     }
     forget_on_this_device(config.mode)
@@ -626,15 +624,12 @@ pub fn after_response(
     if !own_action && !page_load {
         return;
     }
-    let Some(plan) = plan_for(state, session.user_id) else {
-        return;
-    };
     append_cookie(response, &synced_cookie_header(now, config.mode));
     spawn_sync(
         state,
         google.clone(),
         link,
-        Some(plan),
+        Reconcile::FromBoard,
         None,
         AfterSync::Keep,
     );
@@ -706,6 +701,15 @@ fn redirect_with(to: &str, cookies: &[String]) -> Response {
     response
 }
 
+/// Whether a background job brings the calendar in line with the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reconcile {
+    /// Plans from the board as it is when the job's turn comes, then syncs.
+    FromBoard,
+    /// Writes nothing, as when someone turns sync off and only Google's grant is withdrawn.
+    Skip,
+}
+
 /// What happens to the link once a background sync finishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AfterSync {
@@ -715,13 +719,14 @@ enum AfterSync {
     Revoke,
 }
 
-/// Runs a sync, or only a revocation when `plan` is `None`, in the background. Google calls
-/// run on the blocking pool, so no response waits for them and no lock is held across them.
+/// Runs a sync, a revocation, or both, in the background. Google calls run on the blocking
+/// pool, so no response waits for them. Jobs take turns, and each plans from the board only
+/// once its turn comes, so an older plan never meets a calendar that a newer one changed.
 fn spawn_sync(
     state: &AppState,
     google: GoogleConfig,
     link: CalendarLink,
-    plan: Option<SyncPlan>,
+    sync: Reconcile,
     access: Option<String>,
     after: AfterSync,
 ) {
@@ -732,6 +737,17 @@ fn spawn_sync(
     state.spawn_background(
         async move {
             let user_id = link.user_id;
+            // An async mutex is the intended tool for running async jobs one at a time.
+            let turn = task_state.calendar_sync_turn().await;
+            // A sync for a link the person has since turned off or replaced has nothing to keep.
+            if after == AfterSync::Keep && task_state.calendar_link(user_id).as_ref() != Some(&link)
+            {
+                return;
+            }
+            let plan = match sync {
+                Reconcile::FromBoard => plan_for(&task_state, user_id),
+                Reconcile::Skip => None,
+            };
             let sent = link.clone();
             let joined = tokio::task::spawn_blocking(move || {
                 let client = Client::new(&google);
@@ -746,6 +762,7 @@ fn spawn_sync(
                 synced
             })
             .await;
+            drop(turn);
             let now = Timestamp::now();
             let notice = match joined {
                 Ok(Ok(())) => None,

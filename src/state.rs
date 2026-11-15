@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use serde::Serialize;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, MutexGuard, watch};
 use tokio::task::JoinSet;
 
 use crate::config::AppConfig;
@@ -62,6 +62,9 @@ struct AppStateInner {
     calendar_links: std::sync::Mutex<BTreeMap<UserId, CalendarLink>>,
     // Serializes writes of the calendar links file so two saves never interleave.
     links_lock: Mutex<()>,
+    // Runs calendar syncs one at a time, so each plans from the board as it is when its turn
+    // comes and never undoes an entry that a newer sync wrote.
+    calendar_syncs: Mutex<()>,
     // False when the links file existed but could not be read at start, so saving would
     // overwrite links the server never loaded.
     links_saving: AtomicBool,
@@ -92,6 +95,7 @@ impl AppState {
                 background: std::sync::Mutex::new(JoinSet::new()),
                 calendar_links: std::sync::Mutex::new(BTreeMap::new()),
                 links_lock: Mutex::new(()),
+                calendar_syncs: Mutex::new(()),
                 links_saving: AtomicBool::new(true),
             }),
         }
@@ -253,6 +257,15 @@ impl AppState {
         for link in links {
             self.set_calendar_link(link);
         }
+    }
+
+    /// Waits for this server's turn to talk to Google Calendar, held until the sync is done.
+    ///
+    /// Syncs run one at a time: a sync that planned from an older board and then read the
+    /// calendar after a newer sync wrote to it would take the newer entry for one that no
+    /// longer belongs, and mark it cancelled.
+    pub async fn calendar_sync_turn(&self) -> MutexGuard<'_, ()> {
+        self.inner.calendar_syncs.lock().await
     }
 
     /// Saves every calendar link with an atomic write-and-rename, in a file only the server's
