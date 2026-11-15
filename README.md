@@ -1,18 +1,18 @@
 # Sesh
 
-A live board for IITGN: post what you're doing and where, others walk over to join, and the app steps back. User and testable statements: [SPEC.md](SPEC.md). Product: [sesh_spec.md](sesh_spec.md). Architecture: [plan.md](plan.md).
+Sesh is a live board for IIT Gandhinagar. Post what you're doing, or ask for a sesh on something you want to learn; others walk over to join, and the app steps back once you meet.
 
-Needs the latest stable Rust from https://rustup.rs. Nothing else to install.
+Live at https://seshx.app. Sign in with an `@iitgn.ac.in` Google account.
 
-## Run locally
+## Run
+
+Sesh needs only the latest stable Rust from https://rustup.rs.
 
 ```bash
 SESH_DEV=1 SESH_DEMO_SESHES=1 cargo run -- --port 4000
 ```
 
-Open http://localhost:4000 and sign in with any `@iitgn.ac.in` address. To act as a second person at the same time, use http://127.0.0.1:4000 in another tab; it keeps separate cookies.
-
-On Windows PowerShell, set the variables first: `$env:SESH_DEV=1; $env:SESH_DEMO_SESHES=1; cargo run -- --port 4000`.
+Open http://localhost:4000 and sign in with any `@iitgn.ac.in` address. To act as a second person at the same time, open http://127.0.0.1:4000 in another tab; it keeps separate cookies. On Windows PowerShell, set the variables first: `$env:SESH_DEV=1; $env:SESH_DEMO_SESHES=1; cargo run -- --port 4000`.
 
 ## Test
 
@@ -20,28 +20,14 @@ On Windows PowerShell, set the variables first: `$env:SESH_DEV=1; $env:SESH_DEMO
 cargo test
 ```
 
-Every statement in [SPEC.md](SPEC.md) names the tests that check it.
+Every statement in [SPEC.md](SPEC.md) names the tests that prove it.
 
-## Configuration
+## Where it runs and how it deploys
 
-| Variable | Purpose |
-| --- | --- |
-| `SESH_DEV=1` | Development mode: email sign-in, cookies over plain HTTP, built-in secret |
-| `SESH_HMAC_SECRET` | Server secret, 32+ characters; required in production |
-| `SESH_PUBLIC_URL` | Address people open, such as `https://<your-domain>`; required (HTTPS) in production |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client; set both to turn on Continue with Google |
-| `SESH_DEMO_SESHES=1` | Post three demo seshes at startup |
-| `SESH_DAILY_TOTALS_PATH` | Where daily totals are saved (default `logs/daily_totals.json`) |
-| `SESH_SNAPSHOT_PATH` | Where the live board waits across a restart (default `logs/board_snapshot.json`) |
-| `SESH_FEEDBACK_URL` | Where feedback notes go: the web app address of `deploy/feedback-sheet.gs` in a Google Sheet (`https://` in production); unset hides the feedback box |
-| `PORT`, `HOST`, `--port` | Listen address (default `0.0.0.0:3000`) |
+Sesh runs at https://seshx.app on one Linux server, with Caddy serving HTTPS in front of the `sesh` service. Every pull request runs the checks. Every merge to `main` runs them again, builds a release, and deploys it through [.github/workflows/ci.yml](.github/workflows/ci.yml); a release that fails its health check is rolled back automatically. Configuration, rollback, and secrets are in [docs/engineering/operations.md](docs/engineering/operations.md).
 
-## Checks
+## Learn more
 
-```bash
-cargo fmt --check && cargo clippy --all-targets --all-features && cargo test && cargo doc --no-deps
-```
-
-## Deploy
-
-Production needs `SESH_HMAC_SECRET` and an `https://` `SESH_PUBLIC_URL`. Every push to `main` runs the checks and deploys through `.github/workflows/deploy.yml`; `deploy/` holds the service, environment template, release scripts, and the feedback sheet script.
+- [SPEC.md](SPEC.md): who Sesh is for, and every checkable statement with its tests.
+- [USERS.md](USERS.md): people outside the team who used the live app, and what changed because of them.
+- [docs/README.md](docs/README.md): the notes, from the problem and the survey to the design, the decisions, and the code.
