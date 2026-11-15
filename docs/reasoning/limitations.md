@@ -13,7 +13,7 @@ What Sesh does not solve, what we accept and why, and what evidence would change
 ## What we accept, and why
 
 - No push notifications. Hosts keep the badge open, and people see notices only when Sesh is open; calendar reminders cover upcoming seshes. We accept this for equal reach across phones, no stored device identifiers, and unbroken rest ([decisions.md](decisions.md), entry 40).
-- Delayed calendar updates. A change someone else makes reaches a person's calendar only the next time they open Sesh on that device, because Sesh keeps no calendar permission on its server.
+- Delayed calendar updates. A change someone else makes, such as a host moving a sesh, reaches a person's calendar only the next time they open Sesh, on any device. Sesh syncs a person's calendar after their own actions and when they open a page, not when someone else changes a sesh.
 - No map. People find a sesh from the typed place and the host's note ([decisions.md](decisions.md), entry 46).
 - Removal without accountability. A host can remove anyone without a reason, and there is no reporting, because reasons and reports need records of people. Removal covers one sesh and leaves nothing behind, but an unfair removal has no remedy.
 - Limited safety. Sesh relies on IITGN accounts, public spots, hidden names, reminders, and removal. It cannot vet anyone or prevent harm in person.

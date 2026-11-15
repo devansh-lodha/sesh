@@ -60,7 +60,7 @@ assets/
 ├── app.css                Design tokens for Light and Dark, Liquid Glass, components, motion
 ├── app.js                 Live refresh, countdowns, confirm sheet, wake lock, theme, share, the wide-screen window, small helpers
 ├── icons.svg              One-stroke icon sprite
-├── sw.js                  Service worker: offline page and notification taps
+├── sw.js                  Service worker: precached assets and the offline page
 └── icon*.png, icon.svg    App icons for the manifest and home screens
 ```
 
