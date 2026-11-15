@@ -2161,17 +2161,6 @@ input::-webkit-date-and-time-value {
 }
 
 /* The dot pairs with the button's accessible name, so colour is not the only signal. */
-.you-dot {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--tint);
-  box-shadow: 0 0 0 2px var(--canvas);
-}
-
 .profile-head {
   display: flex;
   align-items: center;

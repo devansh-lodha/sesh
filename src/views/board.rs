@@ -157,8 +157,9 @@ fn render_pane(html: &mut String) {
     );
 }
 
-/// The way into You: the viewer's photo when Google gave one, with a dot while they host
-/// or hold a seat, since You lists those.
+/// The way into You: the viewer's photo when Google gave one. It carries no dot or badge:
+/// a dot reads as something waiting for attention, and the activity at the top of the board
+/// already shows what the person hosts or holds.
 fn render_you_button(view: &BoardView<'_>) -> String {
     let face = view.ctx.avatar_url.map_or_else(
         || icon("person"),
@@ -169,15 +170,7 @@ fn render_you_button(view: &BoardView<'_>) -> String {
             )
         },
     );
-    let (dot, label) = if !view.hosted.is_empty() || view.held.is_some() {
-        (
-            r#"<span class="you-dot" aria-hidden="true"></span>"#,
-            "You, something active",
-        )
-    } else {
-        ("", "You")
-    };
-    format!(r#"<a class="you-button glass" href="/you" aria-label="{label}">{face}{dot}</a>"#)
+    format!(r#"<a class="you-button glass" href="/you" aria-label="You">{face}</a>"#)
 }
 
 /// The one thing that needs the viewer most right now, shaped like a Live Activity.
