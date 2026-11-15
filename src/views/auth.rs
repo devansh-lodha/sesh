@@ -108,7 +108,7 @@ pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
         r#"<section class="welcome">
 <h1 class="large-title">How Sesh works</h1>
 <ul class="list">
-<li class="row row-static"><span class="row-icon">{post}</span><span class="row-text"><span class="row-title">Post what you're up to</span><span class="row-sub">Say where, the way you'd tell a friend.</span></span></li>
+<li class="row row-static"><span class="row-icon">{post}</span><span class="row-text"><span class="row-title">Post what you're up to</span><span class="row-sub">Something you're doing or want to learn. Say where, the way you'd tell a friend.</span></span></li>
 <li class="row row-static"><span class="row-icon">{walk}</span><span class="row-text"><span class="row-title">People walk over</span><span class="row-sub">They tap how soon they'll arrive, and you see them coming.</span></span></li>
 <li class="row row-static"><span class="row-icon">{check}</span><span class="row-text"><span class="row-title">Meet, then put the phone away</span><span class="row-sub">Sesh shows only a timer until you're done.</span></span></li>
 </ul>

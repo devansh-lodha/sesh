@@ -18,14 +18,15 @@ use tower_http::trace::TraceLayer;
 
 use crate::config::RunMode;
 use crate::domain::{
-    ArrivalCode, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote, FirstName,
-    Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
+    ArrivalCode, AskId, BoardState, Description, EtaMinutes, FeedbackMessage, FinderNote,
+    FirstName, Place, PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
-use crate::http::auth::{AuthSession, SignInFlow};
-use crate::http::{auth, feedback, google, pwa, sse};
+use crate::http::auth::{AuthSession, FlowPurpose, SignInFlow};
+use crate::http::{auth, feedback, google, google_calendar, pwa, sse};
 use crate::state::AppState;
 use crate::views;
+use crate::views::ask::AskView;
 use crate::views::auth::SignInOptions;
 use crate::views::board::BoardView;
 use crate::views::calendar::CalendarAudience;
@@ -43,7 +44,7 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; st
 /// Cookie remembering that this browser has seen the "How Sesh works" screen.
 const WELCOMED_COOKIE: &str = "sesh_welcomed";
 
-/// Cookie remembering a light or dark appearance choice; absent means "follow the system".
+/// Cookie remembering a Light or Dark appearance choice; absent means the dark start.
 const THEME_COOKIE: &str = "sesh_theme";
 
 /// Longest stretch a host can extend by, or a sesh can last from a quick choice (12 hours).
@@ -52,7 +53,15 @@ const MAX_DURATION_MINS: u64 = 720;
 /// Constructs the complete application [`Router`] with security headers, compression, and tracing.
 pub fn build_router(state: AppState) -> Router {
     let production = matches!(state.config().mode, RunMode::Production);
-    let mut router = Router::new()
+    let calendar_state = state.clone();
+    // Production never registers development sign-in, so a post to it is refused before
+    // its body is read and cannot hold a connection open.
+    let base = if state.config().allows_dev_sign_in() {
+        Router::new().route("/auth/dev", post(post_dev_signin))
+    } else {
+        Router::new()
+    };
+    let router = base
         .route("/health", get(health))
         .route("/manifest.webmanifest", get(pwa::serve_manifest))
         .route("/sw.js", get(pwa::serve_service_worker))
@@ -63,7 +72,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/signin", get(get_signin))
         .route("/auth/google", get(get_google_start))
         .route("/auth/google/callback", get(get_google_callback))
-        .route("/auth/dev", post(post_dev_signin))
+        .route("/auth/google/calendar", get(get_calendar_connect))
         .route("/welcome", get(get_welcome))
         .route("/signout", post(post_signout))
         .route("/", get(get_board))
@@ -71,9 +80,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/you/name", post(post_change_name))
         .route("/you/theme", post(post_theme))
         .route("/you/feedback", get(get_feedback).post(post_feedback))
+        .route("/you/calendar/off", post(post_calendar_off))
         .route("/you/end-all", post(post_end_all_activity))
         .route("/settings", get(get_settings))
         .route("/post", get(get_post_form).post(post_create_sesh))
+        .route("/asks", post(post_ask))
+        .route("/asks/{id}", get(get_ask))
+        .route("/asks/{id}/join", post(post_ask_join))
+        .route("/asks/{id}/remove", post(post_ask_remove))
         .route("/sesh/{id}", get(get_sesh_detail))
         .route("/sesh/{id}/calendar.ics", get(get_calendar))
         .route(
@@ -104,51 +118,35 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sesh/{id}/edit", post(post_edit_sesh))
         .route("/sesh/{id}/end", post(post_end_sesh))
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(
+            calendar_state,
+            sync_calendar_after,
+        ))
         .layer(middleware::from_fn(refuse_cross_site_posts))
         .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        ))
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
-        ))
-        .layer(SetResponseHeaderLayer::if_not_present(
-            HeaderName::from_static("permissions-policy"),
-            HeaderValue::from_static(
-                "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
-            ),
-        ))
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(CONTENT_SECURITY_POLICY),
-        ))
-        .layer(SetResponseHeaderLayer::if_not_present(
-            HeaderName::from_static("cross-origin-opener-policy"),
-            HeaderValue::from_static("same-origin"),
-        ))
-        // Pages are personal and change constantly: shared caches never keep them and the
-        // browser always asks again, yet back and forward stay instant, which `no-store`
-        // would rule out.
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-cache"),
-        ));
-    if production {
-        router = router.layer(SetResponseHeaderLayer::if_not_present(
-            header::STRICT_TRANSPORT_SECURITY,
-            HeaderValue::from_static("max-age=31536000"),
-        ));
-    }
-    router.with_state(state)
+        .layer(TraceLayer::new_for_http());
+    with_security_headers(router, production).with_state(state)
 }
 
 #[derive(Debug, Deserialize)]
 struct SearchQuery {
     #[serde(default)]
     q: String,
+}
+
+/// Which post sheet to open: `mode=ask` for Ask, or `ask=<id>` to host that ask.
+#[derive(Debug, Deserialize)]
+struct PostQuery {
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    ask: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AskForm {
+    #[serde(default)]
+    text: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -196,6 +194,12 @@ struct FeedbackForm {
 }
 
 #[derive(Debug, Deserialize)]
+struct CalendarOffForm {
+    #[serde(default)]
+    next: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct ScheduleSeshForm {
     #[serde(default)]
     start_at: String,
@@ -221,6 +225,8 @@ struct PostSeshForm {
     end_time: String,
     #[serde(default)]
     seats: String,
+    #[serde(default)]
+    from_ask: String,
 }
 
 impl PostSeshForm {
@@ -247,7 +253,10 @@ impl PostSeshForm {
             start_at: or_default(self.start_at, defaults.start_at),
             until: or_default(self.until, defaults.until),
             end_time: or_default(self.end_time, defaults.end_time),
-            seats: or_default(self.seats, defaults.seats),
+            // A cleared box stays empty, so the form says what is missing instead of
+            // quietly posting the default.
+            seats: self.seats.trim().to_owned(),
+            from_ask: self.from_ask.trim().to_owned(),
         }
     }
 }
@@ -319,6 +328,32 @@ async fn refuse_cross_site_posts(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Starts a Google Calendar sync once the response is ready, for devices that turned it on.
+/// Only requests carrying a calendar link pay for the extra work.
+async fn sync_calendar_after(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let linked = request
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|cookies| cookies.contains(google_calendar::LINK_COOKIE));
+    let context = linked.then(|| {
+        (
+            request.method().clone(),
+            request.uri().path().to_owned(),
+            request.headers().clone(),
+        )
+    });
+    let mut response = next.run(request).await;
+    if let Some((method, path, headers)) = context {
+        google_calendar::after_response(&state, &method, &path, &headers, &mut response);
+    }
+    response
+}
+
 /// Whether the browser says this request came from somewhere other than Sesh itself.
 ///
 /// Current browsers send `Sec-Fetch-Site`, which is trusted when present. Pages here send no
@@ -357,19 +392,9 @@ async fn not_found() -> Response {
         .into_response()
 }
 
-/// Reads one cookie's value from the request.
-fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers
-        .get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .find_map(|part| part.trim().strip_prefix(name)?.strip_prefix('='))
-}
-
-/// The appearance this browser chose, or "follow the system".
+/// The appearance this browser chose, or the dark start.
 fn theme_of(headers: &HeaderMap) -> Theme {
-    cookie_value(headers, THEME_COOKIE).map_or(Theme::System, Theme::from_choice)
+    auth::cookie_value(headers, THEME_COOKIE).map_or_else(Theme::default, Theme::from_choice)
 }
 
 fn sign_in_options(state: &AppState) -> SignInOptions {
@@ -379,7 +404,7 @@ fn sign_in_options(state: &AppState) -> SignInOptions {
 
 /// Where a fresh sign-in lands: the one-time explainer first, then `next`.
 fn after_sign_in(headers: &HeaderMap, next: &str) -> String {
-    if cookie_value(headers, WELCOMED_COOKIE) == Some("1") {
+    if auth::cookie_value(headers, WELCOMED_COOKIE) == Some("1") {
         next.to_owned()
     } else {
         format!("/welcome?next={}", views::layout::encode_query_value(next))
@@ -437,6 +462,18 @@ async fn get_google_callback(
     let now = Timestamp::now();
     let theme = theme_of(&headers);
     let flow = SignInFlow::from_headers(&headers, &config.hmac_secret, now);
+    // Connecting Google Calendar comes back to this same address, marked in its flow cookie.
+    if let Some(calendar_flow) = flow.as_ref().filter(|f| f.purpose == FlowPurpose::Calendar) {
+        return google_calendar::finish_connect(
+            &state,
+            &headers,
+            calendar_flow,
+            &query.code,
+            &query.state,
+            &query.error,
+        )
+        .await;
+    }
     let next = flow.as_ref().map_or("/", |f| f.next.as_str()).to_owned();
     let fail = |status: StatusCode, message: &str| {
         (
@@ -571,11 +608,15 @@ async fn get_welcome(
         .into_response()
 }
 
-async fn post_signout(State(state): State<AppState>) -> Response {
-    signed_out(state.config().mode)
+async fn post_signout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let calendar_cookies = google_calendar::release_link(&state, &headers, None);
+    signed_out(state.config().mode, calendar_cookies)
 }
 
-fn signed_out(mode: RunMode) -> Response {
+/// Signs out: clears the session and everything this device remembers about the person,
+/// including any calendar link (already being revoked by the caller).
+fn signed_out(mode: RunMode, calendar_cookies: [String; 2]) -> Response {
+    let [link, synced] = calendar_cookies;
     (
         StatusCode::SEE_OTHER,
         AppendHeaders([
@@ -588,10 +629,41 @@ fn signed_out(mode: RunMode) -> Response {
                 header::SET_COOKIE,
                 AuthSession::clear_custom_name_cookie_header(mode),
             ),
+            (header::SET_COOKIE, link),
+            (header::SET_COOKIE, synced),
             (header::LOCATION, String::from("/signin")),
         ]),
     )
         .into_response()
+}
+
+/// Starts connecting Google Calendar. It is a link, not a form: browsers hold the redirect
+/// after a form post to the page's `form-action` rule, which would stop the trip to Google.
+async fn get_calendar_connect(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Query(query): Query<NextQuery>,
+) -> Response {
+    google_calendar::start_connect(&state, &session, calendar_back(query.next.as_deref()))
+}
+
+/// Turns Google Calendar sync off for this device.
+async fn post_calendar_off(
+    State(state): State<AppState>,
+    session: AuthSession,
+    headers: HeaderMap,
+    Form(form): Form<CalendarOffForm>,
+) -> Response {
+    let back = calendar_back(Some(&form.next));
+    google_calendar::disconnect(&state, &headers, &session, back)
+}
+
+/// Where to return after turning calendar sync on or off: the given page, or You.
+fn calendar_back(next: Option<&str>) -> &str {
+    match next.map(str::trim) {
+        None | Some("") => "/you",
+        Some(path) => auth::safe_next(Some(path)),
+    }
 }
 
 async fn post_theme(
@@ -601,13 +673,8 @@ async fn post_theme(
 ) -> Response {
     let mode = state.config().mode;
     let theme = Theme::from_choice(&form.theme);
-    let max_age: u32 = if theme == Theme::System {
-        0
-    } else {
-        31_536_000
-    };
     let cookie = format!(
-        "{THEME_COOKIE}={}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{}",
+        "{THEME_COOKIE}={}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{}",
         theme.as_str(),
         auth::secure_attribute(mode)
     );
@@ -619,6 +686,48 @@ async fn post_theme(
         ]),
     )
         .into_response()
+}
+
+/// Adds the headers every response carries: no sniffing, no referrer, no powerful browser
+/// features, the content security policy, a private cache, and HTTPS-only in production.
+fn with_security_headers(router: Router<AppState>, production: bool) -> Router<AppState> {
+    let router = router
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static(
+                "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
+            ),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
+        // Pages are personal and change constantly: shared caches never keep them and the
+        // browser always asks again, yet back and forward stay instant, which `no-store`
+        // would rule out.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-cache"),
+        ));
+    if production {
+        return router.layer(SetResponseHeaderLayer::if_not_present(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000"),
+        ));
+    }
+    router
 }
 
 /// Finishes a [`Route`]: `None` means render the page, otherwise send the response.
@@ -686,6 +795,7 @@ async fn get_board(
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
             let (live, upcoming) = board.list_board(&query.q);
+            let asks = board.list_asks(&query.q);
             let hosted = board.seshes_hosted_by(session.user_id);
             let held = board.seat_held_by(session.user_id);
             views::board::render_board_screen(&BoardView {
@@ -696,6 +806,7 @@ async fn get_board(
                 query: &query.q,
                 live: &live,
                 upcoming: &upcoming,
+                asks: &asks,
                 hosted: &hosted,
                 held,
                 feedback: state.config().feedback_url.is_some(),
@@ -730,6 +841,7 @@ async fn render_you(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(headers);
+    let calendar = google_calendar::sync_state(state, headers, session.user_id);
     let feedback = state.config().feedback_url.is_some().then_some(feedback);
     state
         .render(now, |board| {
@@ -739,7 +851,8 @@ async fn render_you(
             views::you::render_you_screen(&YouView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                    .with_avatar(session.picture.as_deref())
+                    .with_calendar(calendar),
                 first_name: &session.first_name,
                 hosted: &hosted,
                 held,
@@ -830,7 +943,12 @@ async fn post_feedback(
             return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
         }
     };
-    if let Err(err) = feedback::send(url, &message).await {
+    let user_id = session.user_id;
+    if let Err(err) = state.with_board(|board| board.check_feedback_allowance(user_id, now))? {
+        return explain_failure(&state, &session, now, "Couldn't send feedback", err, "/you");
+    }
+    let secret = state.config().feedback_secret.as_deref();
+    if let Err(err) = feedback::send(url, secret, &message).await {
         tracing::warn!(error = %err, "feedback could not be passed on");
         let kept = FeedbackBox {
             draft: &form.message,
@@ -841,6 +959,7 @@ async fn post_feedback(
         let html = render_you(&state, &session, &headers, kept).await?;
         return Ok((StatusCode::BAD_GATEWAY, Html(html)).into_response());
     }
+    state.with_board_mut(|board| board.record_feedback(user_id, now))?;
     state.flash(
         session.user_id,
         now,
@@ -854,6 +973,7 @@ async fn get_post_form(
     State(state): State<AppState>,
     session: AuthSession,
     headers: HeaderMap,
+    Query(query): Query<PostQuery>,
 ) -> Result<Html<String>, AppError> {
     let now = Timestamp::now();
     let version = state.version();
@@ -861,16 +981,148 @@ async fn get_post_form(
     let html = state
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
-            views::post::render_post_screen(
-                PageContext::new(now, version, &notices)
-                    .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
-                &PostFormValues::defaults(now),
-                None,
-            )
+            let ctx = PageContext::new(now, version, &notices)
+                .with_theme(theme)
+                .with_avatar(session.picture.as_deref());
+            if query.mode == "ask" {
+                return views::post::render_ask_form(ctx, "", None);
+            }
+            let mut values = PostFormValues::defaults(now);
+            if let Some(ask) = query.ask.and_then(|id| board.get_ask(AskId::new(id))) {
+                ask.text.as_str().clone_into(&mut values.description);
+                values.from_ask = ask.id.to_string();
+            }
+            views::post::render_post_screen(ctx, &values, None)
         })
         .await?;
     Ok(Html(html))
+}
+
+async fn post_ask(
+    State(state): State<AppState>,
+    session: AuthSession,
+    headers: HeaderMap,
+    Form(form): Form<AskForm>,
+) -> Result<Response, AppError> {
+    let now = Timestamp::now();
+    let outcome = if form.text.trim().is_empty() {
+        Err(AppError::Validation(String::from(
+            "say what you'd like a sesh on",
+        )))
+    } else {
+        match Description::try_new(&form.text) {
+            Ok(text) => {
+                state
+                    .act(now, |board| board.post_ask(session.user_id, text, now))
+                    .await
+            }
+            Err(err) => Err(err),
+        }
+    };
+    let err = match outcome {
+        Ok(ask_id) => return Ok(Redirect::to(&format!("/asks/{ask_id}")).into_response()),
+        Err(AppError::Internal(msg)) => return Err(AppError::Internal(msg)),
+        Err(err) => err,
+    };
+
+    // Show the sheet again with the line kept and the reason above it.
+    let version = state.version();
+    let status = err.status_code();
+    let message = err.to_string();
+    let theme = theme_of(&headers);
+    let html = state
+        .render(now, |board| {
+            let notices = board.take_notices(session.user_id);
+            views::post::render_ask_form(
+                PageContext::new(now, version, &notices)
+                    .with_theme(theme)
+                    .with_avatar(session.picture.as_deref()),
+                &form.text,
+                Some(&message),
+            )
+        })
+        .await?;
+    Ok((status, Html(html)).into_response())
+}
+
+async fn get_ask(
+    State(state): State<AppState>,
+    session: AuthSession,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let version = state.version();
+    let theme = theme_of(&headers);
+    let page = state
+        .render(now, |board| {
+            let notices = board.take_notices(session.user_id);
+            board.get_ask(ask_id).map(|ask| {
+                views::ask::render_ask_screen(&AskView {
+                    ctx: PageContext::new(now, version, &notices)
+                        .with_theme(theme)
+                        .with_avatar(session.picture.as_deref()),
+                    ask,
+                    viewer: session.user_id,
+                })
+            })
+        })
+        .await?;
+    page.map_or_else(
+        || {
+            let gone = AppError::NotFound(String::from("this ask is no longer open"));
+            explain_failure(&state, &session, now, "Couldn't open the ask", gone, "/")
+        },
+        |html| Ok(Html(html).into_response()),
+    )
+}
+
+async fn post_ask_join(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .toggle_would_join(ask_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    let back = format!("/asks/{ask_id}");
+    match outcome {
+        Ok(()) => Ok(Redirect::to(&back).into_response()),
+        Err(err) => explain_failure(&state, &session, now, "Couldn't update the ask", err, &back),
+    }
+}
+
+async fn post_ask_remove(
+    State(state): State<AppState>,
+    session: AuthSession,
+    Path(id): Path<u64>,
+) -> Result<Response, AppError> {
+    let ask_id = AskId::new(id);
+    let now = Timestamp::now();
+    let outcome = state
+        .act(now, |board| {
+            board
+                .remove_ask(ask_id, session.user_id, now)
+                .map(|mutation| ((), mutation))
+        })
+        .await;
+    match outcome {
+        Ok(()) => {
+            state.flash(session.user_id, now, "Ask removed", "It's off the board.");
+            Ok(Redirect::to("/").into_response())
+        }
+        Err(err) => {
+            let back = format!("/asks/{ask_id}");
+            explain_failure(&state, &session, now, "Couldn't remove the ask", err, &back)
+        }
+    }
 }
 
 /// Turns the post form into a validated input. Quick end choices round to the nearest
@@ -912,7 +1164,7 @@ fn parse_post(
         }
         views::post::quick_end(effective_start, minutes)
     };
-    Ok(PostSeshInput::new(
+    let input = PostSeshInput::new(
         session.user_id,
         session.first_name.clone(),
         description,
@@ -921,7 +1173,12 @@ fn parse_post(
         start_at,
         end_at,
         capacity,
-    ))
+    );
+    // An ask that was hosted or removed meanwhile just leaves this an ordinary sesh.
+    Ok(match values.from_ask.parse::<u64>() {
+        Ok(ask) => input.answering(AskId::new(ask)),
+        Err(_) => input,
+    })
 }
 
 async fn post_create_sesh(
@@ -1000,6 +1257,8 @@ async fn get_sesh_detail(
                 JoinState::HostingLive { hosted }
             } else if sesh.is_full() {
                 JoinState::Full
+            } else if sesh.seats_free_now() == 0 {
+                JoinState::OpensAtCheckIn
             } else {
                 JoinState::Open {
                     switching_from: board.seat_held_by(user_id).map(|(held, _)| held),
@@ -1008,7 +1267,7 @@ async fn get_sesh_detail(
             // Maybe is offered only where a seat could be taken now, matching the board's rules.
             let maybe = match (sesh.maybe_of(user_id, now), join) {
                 (Some(ends_at), _) => MaybeState::Said { ends_at },
-                (None, JoinState::Open { .. }) => MaybeState::Available,
+                (None, JoinState::Open { .. } | JoinState::OpensAtCheckIn) => MaybeState::Available,
                 (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
                     MaybeState::NotOffered
                 }
@@ -1106,6 +1365,7 @@ async fn get_host_screen(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(&headers);
+    let calendar = google_calendar::sync_state(&state, &headers, user_id);
     state
         .render(now, |board| {
             let route = match board.get_sesh(sesh_id) {
@@ -1124,7 +1384,8 @@ async fn get_host_screen(
             Html(views::host::render_host_screen(&HostView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                    .with_avatar(session.picture.as_deref())
+                    .with_calendar(calendar),
                 sesh,
                 codes: &codes,
             }))
@@ -1144,6 +1405,7 @@ async fn get_on_the_way_screen(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(&headers);
+    let calendar = google_calendar::sync_state(&state, &headers, user_id);
     state
         .render(now, |board| {
             let route = match board.get_sesh(sesh_id) {
@@ -1170,7 +1432,8 @@ async fn get_on_the_way_screen(
             Html(views::on_way::render_on_the_way_screen(&OnTheWayView {
                 ctx: PageContext::new(now, version, &notices)
                     .with_theme(theme)
-                    .with_avatar(session.picture.as_deref()),
+                    .with_avatar(session.picture.as_deref())
+                    .with_calendar(calendar),
                 sesh,
                 seat,
             }))
@@ -1681,6 +1944,7 @@ async fn post_end_sesh(
 async fn post_end_all_activity(
     State(state): State<AppState>,
     session: AuthSession,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let now = Timestamp::now();
     state
@@ -1688,5 +1952,7 @@ async fn post_end_all_activity(
             Ok(((), board.end_all_user_activity(session.user_id, now)))
         })
         .await?;
-    Ok(signed_out(state.config().mode))
+    // One last sync marks the ended seshes in the calendar before access is withdrawn.
+    let calendar_cookies = google_calendar::release_link(&state, &headers, Some(session.user_id));
+    Ok(signed_out(state.config().mode, calendar_cookies))
 }

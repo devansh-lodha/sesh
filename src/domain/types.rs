@@ -27,12 +27,9 @@ pub const MAX_FEEDBACK_CHARS: usize = 500;
 /// Fewest seats a sesh with a limit can offer.
 pub const MIN_SEATS: u8 = 1;
 
-/// Most seats a sesh with a set limit can offer; above this, a host picks "no limit".
+/// Most seats a sesh can offer: enough for any group doing something together, too few
+/// for an audience. Talks and fests belong on event listings, not on Sesh.
 pub const MAX_SEATS: u8 = 20;
-
-/// Seats an open sesh can hold at once. Far above any campus group, and well under the 900
-/// possible arrival codes, so codes always stay unique.
-pub const OPEN_SEAT_CAP: u8 = 200;
 
 /// Maximum scheduling horizon in seconds (7 days).
 pub const MAX_SCHEDULE_AHEAD_SECS: u64 = 604_800;
@@ -56,6 +53,30 @@ impl SeshId {
 }
 
 impl fmt::Display for SeshId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Unique identifier for an open ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct AskId(u64);
+
+impl AskId {
+    /// Creates an ask identifier from a raw numeric counter.
+    #[must_use]
+    pub const fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Returns the underlying numeric identifier.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for AskId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)
     }
@@ -215,6 +236,16 @@ impl Description {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Returns `true` if every whitespace-separated word of `query` appears in the line,
+    /// ignoring case. An empty query matches everything.
+    #[must_use]
+    pub fn matches_search(&self, query: &str) -> bool {
+        let line = self.0.to_lowercase();
+        query
+            .split_whitespace()
+            .all(|word| line.contains(&word.to_lowercase()))
+    }
 }
 
 impl FromStr for Description {
@@ -317,94 +348,77 @@ impl fmt::Display for FinderNote {
     }
 }
 
-/// How many people can hold a seat at once: a number from 1 to 20, or open to anyone.
-/// Saved as the limit or `null`, and checked when read back.
+/// How many people besides the host can hold a seat at once: 1 to 20.
+///
+/// Saved as a number. A board saved while seshes could be open to anyone reads such a
+/// sesh back with the most seats, so a restart never drops it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(into = "Option<u8>", try_from = "Option<u8>")]
-pub struct SeatCapacity {
-    limit: Option<u8>,
-}
+#[serde(into = "u8", try_from = "Option<u8>")]
+pub struct SeatCapacity(u8);
 
 impl SeatCapacity {
-    /// Validates a seat limit between 1 and 20 inclusive.
+    /// Validates a seat count between 1 and 20 inclusive.
     ///
     /// # Errors
     ///
     /// Returns [`AppError::Validation`] if `count` is outside `1..=20`.
     pub fn try_new(count: u8) -> Result<Self, AppError> {
         if !(MIN_SEATS..=MAX_SEATS).contains(&count) {
-            return Err(AppError::Validation(String::from(
-                "seats must be between 1 and 20, or no limit",
-            )));
+            return Err(seats_out_of_range());
         }
-        Ok(Self { limit: Some(count) })
+        Ok(Self(count))
     }
 
-    /// A sesh anyone can join, with no seat limit.
+    /// Returns the seat count.
     #[must_use]
-    pub const fn open() -> Self {
-        Self { limit: None }
+    pub const fn get(self) -> u8 {
+        self.0
     }
 
-    /// Returns the seat limit, or `None` for an open sesh.
-    #[must_use]
-    pub const fn limit(self) -> Option<u8> {
-        self.limit
-    }
-
-    /// Returns how many seats can be held at once, using [`OPEN_SEAT_CAP`] for open seshes.
-    #[must_use]
-    pub const fn hard_cap(self) -> u8 {
-        match self.limit {
-            Some(limit) => limit,
-            None => OPEN_SEAT_CAP,
-        }
-    }
-
-    /// Returns a small allocation hint for the seat list.
+    /// Returns the seat count as a length, for sizing the seat list.
     #[must_use]
     pub fn as_usize(self) -> usize {
-        usize::from(self.limit.unwrap_or(4))
+        usize::from(self.0)
     }
 }
 
-impl From<SeatCapacity> for Option<u8> {
+impl From<SeatCapacity> for u8 {
     fn from(capacity: SeatCapacity) -> Self {
-        capacity.limit
+        capacity.0
     }
 }
 
 impl TryFrom<Option<u8>> for SeatCapacity {
     type Error = AppError;
 
-    fn try_from(limit: Option<u8>) -> Result<Self, Self::Error> {
-        limit.map_or_else(|| Ok(Self::open()), Self::try_new)
+    fn try_from(saved: Option<u8>) -> Result<Self, Self::Error> {
+        saved.map_or(Ok(Self(MAX_SEATS)), Self::try_new)
     }
 }
 
 impl FromStr for SeatCapacity {
     type Err = AppError;
 
-    /// Parses `1`..`20`, or `open` for no limit.
+    /// Parses a typed count from `1` to `20`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("open") {
-            return Ok(Self::open());
-        }
-        let count: u8 = trimmed.parse().map_err(|_parse_err| {
-            AppError::Validation(String::from("seats must be between 1 and 20, or no limit"))
-        })?;
+        let count: u8 = s
+            .trim()
+            .parse()
+            .map_err(|_parse_err| seats_out_of_range())?;
         Self::try_new(count)
     }
 }
 
 impl fmt::Display for SeatCapacity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.limit {
-            Some(limit) => write!(f, "{limit}"),
-            None => f.write_str("open"),
-        }
+        write!(f, "{}", self.0)
     }
+}
+
+fn seats_out_of_range() -> AppError {
+    AppError::Validation(format!(
+        "seats must be a number from {MIN_SEATS} to {MAX_SEATS}"
+    ))
 }
 
 /// Arrival time estimate selected when tapping "On my way" (5, 10, or 15 minutes).
@@ -564,6 +578,14 @@ impl Timestamp {
         format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z")
     }
 
+    /// Formats as UTC `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339), the form web calendar APIs use.
+    #[must_use]
+    pub fn format_utc_rfc3339(self) -> String {
+        let local = Self(self.0.saturating_sub(IST_OFFSET_SECS));
+        let (year, month, day, hour, minute, second) = local.to_ist_civil();
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+    }
+
     /// Returns the first moment at IST clock time `HH:MM` that falls after `self`, so an
     /// end time of `1:00` after a `23:00` start means 1 AM the next day.
     ///
@@ -620,6 +642,13 @@ impl Timestamp {
             Some(2..=6) => String::from(weekday_name(day_index)),
             _ => format!("{day} {}", month_name(month)),
         }
+    }
+
+    /// Returns how many IST calendar days lie between this time and `later`: 0 on the same
+    /// day, 1 for the day before, and 0 if `later` is earlier.
+    #[must_use]
+    pub const fn ist_days_until(self, later: Self) -> u64 {
+        later.ist_day_index().saturating_sub(self.ist_day_index())
     }
 
     /// Days since the Unix epoch on the IST calendar.
@@ -729,9 +758,15 @@ pub struct DailyTotals {
     pub seats: u64,
     /// Total confirmed arrivals on this day.
     pub arrivals: u64,
+    /// Total asks posted on this day.
+    #[serde(default)]
+    pub asks_posted: u64,
+    /// Total asks someone hosted on this day.
+    #[serde(default)]
+    pub asks_hosted: u64,
 }
 
-/// One-time message for a participant about their own sesh, seat, or Notify me request.
+/// One-time message for a participant about their own sesh, seat, or ask.
 ///
 /// Notices are deleted as soon as they are shown, expire after [`NOTICE_TTL_SECS`], never
 /// name other people, and are purged when the sesh they link to ends.
@@ -746,6 +781,10 @@ pub struct Notice {
     pub body: String,
     /// Sesh the notice links to, while that sesh still exists.
     pub sesh_id: Option<SeshId>,
+    /// Kept until this time instead of the usual hour, for news about a sesh that may not
+    /// start for days. Still deleted the moment that sesh ends.
+    #[serde(default)]
+    pub until: Option<Timestamp>,
 }
 
 /// Lifetime of an unseen notice before it is deleted (1 hour).

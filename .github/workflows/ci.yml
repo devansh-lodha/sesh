@@ -78,6 +78,6 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           release="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
           ssh "$HOST" "mkdir -p /srv/sesh/releases/$release"
-          scp target/release/cs437-saab-hack "$HOST:/srv/sesh/releases/$release/sesh"
+          scp target/release/sesh "$HOST:/srv/sesh/releases/$release/sesh"
           scp deploy/activate.sh "$HOST:/srv/sesh/releases/$release/activate.sh"
           ssh "$HOST" "bash /srv/sesh/releases/$release/activate.sh $release"

@@ -1,9 +1,14 @@
 //! Screen 2: the board, the home screen, with the viewer's most urgent item, then live and
 //! upcoming seshes.
+//!
+//! On a wide screen with scripts the same page becomes a window: one toolbar on top, the list
+//! on the left, and a pane on the right where a picked sesh or ask opens, with Post and You as
+//! sheets over it. The toolbar's search and Post, the pane, and the sheet are inert extras on
+//! phones, hidden by the stylesheet, so phones show the board exactly as before.
 
 use std::fmt::Write as _;
 
-use crate::domain::{HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
+use crate::domain::{Ask, HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
 use crate::views::assets;
 use crate::views::layout::{
     Chrome, Live, Page, PageContext, escape_html, icon, render_page, seats_pill, time_tag,
@@ -26,6 +31,8 @@ pub struct BoardView<'a> {
     pub live: &'a [&'a Sesh],
     /// Upcoming seshes matching the search.
     pub upcoming: &'a [&'a Sesh],
+    /// Open asks matching the search, newest first.
+    pub asks: &'a [&'a Ask],
     /// Seshes the viewer hosts.
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
@@ -45,23 +52,31 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     } else {
         ""
     };
+    let searching = !view.query.trim().is_empty();
+    let total = view
+        .live
+        .len()
+        .saturating_add(view.upcoming.len())
+        .saturating_add(view.asks.len());
+    let show_search = searching || total >= SEARCH_THRESHOLD;
+    // The toolbar carries its own copy of search and Post: on phones search sits below the
+    // activity and Post floats at the bottom, an order one element cannot follow.
+    let toolbar_search = if show_search {
+        render_search(view.query, "search toolbar-search")
+    } else {
+        String::new()
+    };
     let mut html = format!(
-        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{you_button}</div>"#
+        r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{toolbar_search}<a class="button button-prominent toolbar-post" href="/post">{plus}Post</a>{you_button}</div><div class="board-list">"#,
+        plus = icon("plus")
     );
 
     if let Some(activity) = render_activity(view, now) {
         html.push_str(&activity);
     }
 
-    let searching = !view.query.trim().is_empty();
-    let total = view.live.len().saturating_add(view.upcoming.len());
-    if searching || total >= SEARCH_THRESHOLD {
-        let _ = write!(
-            html,
-            r#"<form class="search" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
-            icon("search"),
-            escape_html(view.query)
-        );
+    if show_search {
+        html.push_str(&render_search(view.query, "search"));
     }
 
     if total == 0 {
@@ -98,6 +113,18 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str("</ul></section>");
     }
 
+    if !view.asks.is_empty() {
+        html.push_str(
+            r#"<section class="section"><h2 class="section-title">Asked for</h2><ul class="list">"#,
+        );
+        for &ask in view.asks {
+            render_ask_row(&mut html, ask, view.user_id, now);
+        }
+        html.push_str("</ul></section>");
+    }
+    html.push_str("</div>");
+    render_pane(&mut html);
+
     render_page(&Page::new(
         "Sesh",
         Chrome::Home,
@@ -105,6 +132,29 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         view.ctx,
         &html,
     ))
+}
+
+/// The search form, as a GET to the board so it works without scripts.
+fn render_search(query: &str, class: &str) -> String {
+    format!(
+        r#"<form class="{class}" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
+        icon("search"),
+        escape_html(query)
+    )
+}
+
+/// The pane beside the list and the sheet over the board, both for wide screens.
+///
+/// Scripts fill the pane with the sesh or ask picked on the left, and the sheet with Post or
+/// You. Their close buttons need those scripts, so they stay hidden until scripts show them;
+/// without scripts the stylesheet never shows the pane, and every link opens its own page.
+fn render_pane(html: &mut String) {
+    let close = icon("xmark");
+    let _ = write!(
+        html,
+        r#"<section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
+        empty = icon("now")
+    );
 }
 
 /// The way into You: the viewer's photo when Google gave one, with a dot while they host
@@ -172,7 +222,7 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
                 "activity-live",
                 format!("/sesh/{}/on-the-way", sesh.id),
                 "clock",
-                format!("Seat reserved for {desc}"),
+                format!("Seat saved for {desc}"),
                 format!(
                     "{} at {}",
                     sesh.start_at.format_ist_day(now),
@@ -237,7 +287,7 @@ fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
     } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
         String::from(r#"<span class="pill pill-own">Your seat</span>"#)
     } else {
-        seats_pill(sesh.seats_left())
+        seats_pill(sesh)
     };
     let late = if sesh.is_late_night() {
         format!(
@@ -258,13 +308,33 @@ fn render_live_row(out: &mut String, sesh: &Sesh, user_id: UserId) {
     );
 }
 
+/// One ask on the board: its line, how many would join, and when it was asked. No names.
+fn render_ask_row(out: &mut String, ask: &Ask, user_id: UserId, now: Timestamp) {
+    let trailing = if ask.asker == user_id {
+        r#"<span class="pill pill-own">Yours</span>"#
+    } else if ask.wanted_by(user_id) {
+        r#"<span class="pill pill-own">You'd join</span>"#
+    } else {
+        ""
+    };
+    let _ = write!(
+        out,
+        r#"<li><a class="row row-link" href="/asks/{id}"><span class="row-text"><span class="row-title">{text}</span><span class="row-sub">{count} would join &middot; asked {ago}</span></span>{trailing}{chevron}</a></li>"#,
+        id = ask.id,
+        text = escape_html(ask.text.as_str()),
+        count = ask.would_join(),
+        ago = ask.asked_ago(now),
+        chevron = icon("chevron-right"),
+    );
+}
+
 fn render_upcoming_row(out: &mut String, sesh: &Sesh, user_id: UserId, now: Timestamp) {
     let trailing = if sesh.host_id == user_id {
         String::from(r#"<span class="pill pill-own">Yours</span>"#)
     } else if sesh.seats.iter().any(|s| s.user_id == user_id) {
         String::from(r#"<span class="pill pill-own">Your seat</span>"#)
     } else {
-        seats_pill(sesh.seats_left())
+        seats_pill(sesh)
     };
     let late = if sesh.is_late_night() {
         format!(

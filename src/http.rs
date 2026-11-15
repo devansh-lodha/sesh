@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod feedback;
 pub mod google;
+pub mod google_calendar;
 pub mod pwa;
 pub mod routes;
 pub mod sse;

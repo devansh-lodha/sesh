@@ -2,10 +2,8 @@
 
 use std::path::PathBuf;
 
-use cs437_saab_hack::domain::{
-    Description, FirstName, Place, PostSeshInput, SeatCapacity, Timestamp, UserId,
-};
-use cs437_saab_hack::{AppConfig, AppState, state};
+use sesh::domain::{Description, FirstName, Place, PostSeshInput, SeatCapacity, Timestamp, UserId};
+use sesh::{AppConfig, AppState, state};
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]

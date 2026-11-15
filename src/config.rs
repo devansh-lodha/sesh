@@ -28,6 +28,12 @@ const GOOGLE_AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth
 /// Google's OAuth 2.0 token endpoint.
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 
+/// Google's endpoint for withdrawing a grant.
+const GOOGLE_REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
+
+/// Base address of the Google Calendar API.
+const GOOGLE_CALENDAR_API_URL: &str = "https://www.googleapis.com/calendar/v3";
+
 /// Settings for signing in with Google.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -42,6 +48,10 @@ pub struct GoogleConfig {
     pub authorize_url: String,
     /// Google's token endpoint (overridable for tests).
     pub token_url: String,
+    /// Google's grant revocation endpoint (overridable for tests).
+    pub revoke_url: String,
+    /// Base address of the Google Calendar API (overridable for tests).
+    pub calendar_api_url: String,
 }
 
 impl GoogleConfig {
@@ -54,6 +64,8 @@ impl GoogleConfig {
             redirect_uri: format!("{public_url}/auth/google/callback"),
             authorize_url: String::from(GOOGLE_AUTHORIZE_URL),
             token_url: String::from(GOOGLE_TOKEN_URL),
+            revoke_url: String::from(GOOGLE_REVOKE_URL),
+            calendar_api_url: String::from(GOOGLE_CALENDAR_API_URL),
         }
     }
 
@@ -63,6 +75,16 @@ impl GoogleConfig {
         Self {
             authorize_url: authorize_url.to_owned(),
             token_url: token_url.to_owned(),
+            ..self
+        }
+    }
+
+    /// Points calendar sync at other endpoints, such as a local stand-in during tests.
+    #[must_use]
+    pub fn with_calendar_endpoints(self, revoke_url: &str, calendar_api_url: &str) -> Self {
+        Self {
+            revoke_url: revoke_url.to_owned(),
+            calendar_api_url: calendar_api_url.to_owned(),
             ..self
         }
     }
@@ -92,6 +114,9 @@ pub struct AppConfig {
     /// Where pilot feedback notes are sent, such as a Google Sheet's Apps Script web app;
     /// `None` hides the feedback box.
     pub feedback_url: Option<String>,
+    /// A shared secret sent with every note, so the receiving sheet can refuse notes that
+    /// did not come from Sesh; `None` sends notes without one.
+    pub feedback_secret: Option<String>,
 }
 
 /// Reasons the server refuses to start with the current environment.
@@ -119,7 +144,8 @@ impl AppConfig {
     /// Builds the configuration from CLI arguments (`--port 4000` or `4000`) and environment
     /// variables: `PORT`, `HOST`, `SESH_DEV`, `SESH_HMAC_SECRET`, `SESH_PUBLIC_URL`,
     /// `SESH_DEMO_SESHES`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-    /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, and `SESH_FEEDBACK_URL`.
+    /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, `SESH_FEEDBACK_URL`, and
+    /// `SESH_FEEDBACK_SECRET`.
     ///
     /// # Errors
     ///
@@ -191,6 +217,7 @@ impl AppConfig {
             daily_totals_path,
             board_snapshot_path,
             feedback_url,
+            feedback_secret: env_value("SESH_FEEDBACK_SECRET"),
         })
     }
 
@@ -208,6 +235,7 @@ impl AppConfig {
             daily_totals_path: None,
             board_snapshot_path: None,
             feedback_url: None,
+            feedback_secret: None,
         }
     }
 

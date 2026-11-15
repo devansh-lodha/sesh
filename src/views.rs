@@ -1,5 +1,6 @@
 //! Pure HTML view rendering for every Sesh screen, plus the static assets they use.
 
+pub mod ask;
 pub mod assets;
 pub mod auth;
 pub mod board;

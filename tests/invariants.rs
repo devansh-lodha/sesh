@@ -3,7 +3,7 @@
 //!
 //! The generator is seeded, so a failure names its seed and replays exactly.
 
-use cs437_saab_hack::domain::{BoardSnapshot, BoardState, Timestamp};
+use sesh::domain::{BoardSnapshot, BoardState, Timestamp};
 
 /// The generator, the cast, and the checks; inside a test-only module so they may use
 /// `expect`.
@@ -15,8 +15,8 @@ use cs437_saab_hack::domain::{BoardSnapshot, BoardState, Timestamp};
 mod support {
     use std::collections::BTreeSet;
 
-    use cs437_saab_hack::domain::sesh::MAX_WRONG_CODES;
-    use cs437_saab_hack::domain::{
+    use sesh::domain::sesh::MAX_WRONG_CODES;
+    use sesh::domain::{
         ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
         PostSeshInput, SeatCapacity, SeshId, Timestamp, UserId,
     };
@@ -73,7 +73,7 @@ mod support {
             (rng.below(3) == 0).then(|| now.plus_mins(rng.below(240).saturating_add(20)));
         let start = start_at.unwrap_or(now);
         let capacity = match rng.below(5) {
-            0 => SeatCapacity::open(),
+            0 => SeatCapacity::try_new(20).expect("20 seats are valid"),
             n => {
                 SeatCapacity::try_new(u8::try_from(n).unwrap_or(1)).expect("1 to 4 seats are valid")
             }
@@ -198,7 +198,7 @@ mod support {
                 "{at}: a sesh past its end is gone after a tick"
             );
             assert!(
-                sesh.seats.len() <= usize::from(sesh.capacity.hard_cap()),
+                sesh.seats.len() <= sesh.capacity.as_usize(),
                 "{at}: a sesh never holds more people than its seats"
             );
             for seat in &sesh.seats {

@@ -4,8 +4,9 @@
 use std::fmt::Write as _;
 
 use crate::domain::{FirstName, Seat, SeatStatus, Sesh};
+use crate::views::calendar::{CalendarSync, calendar_connect_href};
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Theme, confirmed_action, escape_html, icon, render_page,
+    Chrome, Live, Page, PageContext, Theme, Wide, confirmed_action, escape_html, icon, render_page,
     time_tag,
 };
 
@@ -50,6 +51,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     );
 
     render_your_seshes(&mut html, view);
+    render_calendar_sync(&mut html, view.ctx.calendar);
 
     let checked = |theme: Theme| {
         if view.ctx.theme == theme {
@@ -60,8 +62,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     };
     let _ = write!(
         html,
-        r#"<section class="section"><h2 class="section-title">Appearance</h2><form method="post" action="/you/theme" data-autosave><div class="segmented" role="radiogroup" aria-label="Appearance"><input class="segment-input" type="radio" id="theme-system" name="theme" value="system"{s}><label class="segment" for="theme-system">Automatic</label><input class="segment-input" type="radio" id="theme-light" name="theme" value="light"{l}><label class="segment" for="theme-light">Light</label><input class="segment-input" type="radio" id="theme-dark" name="theme" value="dark"{d}><label class="segment" for="theme-dark">Dark</label></div><noscript><button class="button button-glass button-small" type="submit">Save</button></noscript></form></section>"#,
-        s = checked(Theme::System),
+        r#"<section class="section"><h2 class="section-title">Appearance</h2><form method="post" action="/you/theme" data-autosave><div class="segmented" role="radiogroup" aria-label="Appearance"><input class="segment-input" type="radio" id="theme-light" name="theme" value="light"{l}><label class="segment" for="theme-light">Light</label><input class="segment-input" type="radio" id="theme-dark" name="theme" value="dark"{d}><label class="segment" for="theme-dark">Dark</label></div><noscript><button class="button button-glass button-small" type="submit">Save</button></noscript></form></section>"#,
         l = checked(Theme::Light),
         d = checked(Theme::Dark),
     );
@@ -78,20 +79,23 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     );
     let _ = write!(
         html,
-        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, and first names delete themselves when a sesh ends. Nothing about you is kept.</p></section>"#
+        r#"<section class="section"><ul class="list"><li><a class="row row-button" href="/welcome?next=/you">How Sesh works</a></li><li><form method="post" action="/signout"><button class="row-button" type="submit">Sign out</button></form></li><li>{end_all}</li></ul><p class="footnote">Seshes, seats, asks, and maybes delete themselves when they end, names included. Nothing about you is kept.</p></section>"#
     );
 
-    render_page(&Page::new(
-        "You",
-        Chrome::Back {
-            href: "/",
-            label: "Sesh",
-            trailing: "",
-        },
-        Live::Off,
-        view.ctx,
-        &html,
-    ))
+    render_page(
+        &Page::new(
+            "You",
+            Chrome::Back {
+                href: "/",
+                label: "Sesh",
+                trailing: "",
+            },
+            Live::Off,
+            view.ctx,
+            &html,
+        )
+        .with_wide(Wide::Sheet),
+    )
 }
 
 fn render_avatar(avatar_url: Option<&str>, first_name: &FirstName) -> String {
@@ -152,7 +156,7 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
             SeatStatus::OnTheWay { .. } if sesh.is_scheduled() => (
                 format!("/sesh/{}/on-the-way", sesh.id),
                 format!(
-                    "Seat reserved, starts {} at {}",
+                    "Seat saved, starts {} at {}",
                     sesh.start_at.format_ist_day(now),
                     time_tag(sesh.start_at)
                 ),
@@ -176,6 +180,35 @@ fn render_your_seshes(html: &mut String, view: &YouView<'_>) {
         );
     }
     html.push_str("</ul></section>");
+}
+
+/// The switch that keeps the person's seshes in Google Calendar, when the server offers it.
+///
+/// Turning it on is a link, since it leaves for Google's consent screen; turning it off is a
+/// form post. Both look and announce themselves as the same switch.
+fn render_calendar_sync(html: &mut String, sync: CalendarSync) {
+    const KNOB: &str = r#"<span class="switch-knob"></span>"#;
+    const LABELLED: &str = r#"role="switch" aria-labelledby="calendar-sync-label""#;
+    let (control, note) = match sync {
+        CalendarSync::Unavailable => return,
+        CalendarSync::Off => (
+            format!(
+                r#"<a class="switch" href="{}" {LABELLED} aria-checked="false">{KNOB}</a>"#,
+                calendar_connect_href("/you")
+            ),
+            "Sesh adds a calendar called Sesh to your Google account, with each sesh you host or join and a reminder 10 minutes before. Entries name no one.",
+        ),
+        CalendarSync::On => (
+            format!(
+                r#"<form method="post" action="/you/calendar/off"><input type="hidden" name="next" value="/you"><button class="switch" type="submit" {LABELLED} aria-checked="true">{KNOB}</button></form>"#
+            ),
+            "Your seshes appear in the Sesh calendar. Turning this off keeps the calendar but stops updating it.",
+        ),
+    };
+    let _ = write!(
+        html,
+        r#"<section class="section" id="calendar"><h2 class="section-title">Google Calendar</h2><div class="list"><div class="row"><span class="row-text"><span class="row-title" id="calendar-sync-label">Keep my seshes in Google Calendar</span></span>{control}</div></div><p class="footnote">{note}</p></section>"#
+    );
 }
 
 fn render_feedback(html: &mut String, feedback: FeedbackBox<'_>) {

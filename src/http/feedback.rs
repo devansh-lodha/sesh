@@ -2,8 +2,9 @@
 //! who sent it.
 //!
 //! The note is posted as `{"message": "..."}` to the configured address and is never kept
-//! by Sesh. The intended receiver is `deploy/feedback-sheet.gs`, a Google Apps Script web
-//! app that adds each note to a sheet.
+//! by Sesh. When a shared secret is configured it travels in the same body as `"secret"`,
+//! so the receiver can refuse notes from anywhere else. The intended receiver is
+//! `deploy/feedback-sheet.gs`, a Google Apps Script web app that adds each note to a sheet.
 
 use std::time::Duration;
 
@@ -33,23 +34,32 @@ pub enum FeedbackError {
     Failed,
 }
 
-/// Everything the receiver gets: the note, and no name, account, or time.
+/// Everything the receiver gets: the note and, when configured, the shared secret. Never a
+/// name, account, or time.
 #[derive(Debug, Serialize)]
 struct Payload<'a> {
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    secret: Option<&'a str>,
 }
 
-/// Posts `message` to `url`. The blocking HTTPS request runs on tokio's blocking pool so it
-/// never stalls request handling. Redirects are followed, as Apps Script web apps answer a
-/// post with one.
+/// Posts `message` to `url`, with `secret` when one is configured.
+///
+/// The blocking HTTPS request runs on tokio's blocking pool so it never stalls request
+/// handling. Redirects are followed, as Apps Script web apps answer a post with one.
 ///
 /// # Errors
 ///
 /// Returns [`FeedbackError`] if the address cannot be reached in time or does not answer
 /// with a success status.
-pub async fn send(url: &str, message: &FeedbackMessage) -> Result<(), FeedbackError> {
+pub async fn send(
+    url: &str,
+    secret: Option<&str>,
+    message: &FeedbackMessage,
+) -> Result<(), FeedbackError> {
     let body = serde_json::to_string(&Payload {
         message: message.as_str(),
+        secret,
     })
     .map_err(|_json_err| FeedbackError::Failed)?;
     let url = url.to_owned();

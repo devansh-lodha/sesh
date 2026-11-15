@@ -123,6 +123,11 @@ pub struct Seat {
     pub joined_at: Timestamp,
     /// Current status of the seat (`OnTheWay` or `Arrived`).
     pub status: SeatStatus,
+    /// This seat's place among the seats of its sesh, fixed when the seat is taken. Its
+    /// arrival code depends only on this slot and the minute, so other people arriving or
+    /// leaving never change it. Distinct within a sesh.
+    #[serde(default)]
+    pub code_slot: u16,
 }
 
 impl Seat {
@@ -160,7 +165,7 @@ pub struct Sesh {
     pub start_at: Timestamp,
     /// Planned end time.
     pub end_at: Timestamp,
-    /// Seats offered: a limit from 1 to 20, or open to anyone.
+    /// Seats offered to people other than the host, from 1 to 20.
     pub capacity: SeatCapacity,
     /// Current lifecycle status (`Scheduled` or `Live`).
     pub status: SeshStatus,
@@ -194,19 +199,39 @@ impl Sesh {
         matches!(self.status, SeshStatus::Scheduled { .. })
     }
 
-    /// Returns the number of free seats, or `None` for an open sesh with no limit.
+    /// Returns how many seats are still free.
     #[must_use]
-    pub fn seats_left(&self) -> Option<u8> {
+    pub fn seats_left(&self) -> u8 {
         let taken = u8::try_from(self.seats.len()).unwrap_or(u8::MAX);
-        self.capacity
-            .limit()
-            .map(|limit| limit.saturating_sub(taken))
+        self.capacity.get().saturating_sub(taken)
     }
 
     /// Returns `true` if no more seats can be held.
     #[must_use]
     pub fn is_full(&self) -> bool {
-        self.seats.len() >= usize::from(self.capacity.hard_cap())
+        self.seats.len() >= self.capacity.as_usize()
+    }
+
+    /// Returns how many seats can be saved before the host checks in: half, rounded up.
+    ///
+    /// The rest open at check-in for whoever is there, so a link shared in a group chat
+    /// cannot fill a sesh before anyone walking past has seen it.
+    #[must_use]
+    pub const fn seats_saved_ahead_limit(&self) -> u8 {
+        self.capacity.get().div_ceil(2)
+    }
+
+    /// Returns how many seats someone could take right now. Before check-in that is only
+    /// the seats still open to saving ahead.
+    #[must_use]
+    pub fn seats_free_now(&self) -> u8 {
+        let left = self.seats_left();
+        if self.is_scheduled() {
+            let taken = u8::try_from(self.seats.len()).unwrap_or(u8::MAX);
+            left.min(self.seats_saved_ahead_limit().saturating_sub(taken))
+        } else {
+            left
+        }
     }
 
     /// Returns how many code entries `user_id` has left in this sesh before code entry locks.
@@ -277,37 +302,24 @@ impl Sesh {
         now.as_secs() >= self.check_in_opens_at().as_secs() && now.as_secs() <= latest
     }
 
-    /// Checks whether all whitespace-separated query words appear in the description (case-insensitive).
+    /// Checks whether every word of `query` appears in the description, ignoring case.
     #[must_use]
     pub fn matches_search(&self, query: &str) -> bool {
-        let trimmed = query.trim();
-        if trimmed.is_empty() {
-            return true;
-        }
-        let desc_lower = self.description.as_str().to_lowercase();
-        for token in trimmed.split_whitespace() {
-            let needle = token.to_lowercase();
-            if !desc_lower.contains(&needle) {
-                return false;
-            }
-        }
-        true
+        self.description.matches_search(query)
     }
 
-    /// Computes the current minute's unique 3-digit [`ArrivalCode`] for each `OnTheWay` seat.
+    /// Computes the current minute's 3-digit [`ArrivalCode`] for each `OnTheWay` seat. No two
+    /// seats share a code, since their slots differ.
     #[must_use]
     pub fn current_arrival_codes(
         &self,
         secret: &[u8; 32],
         now: Timestamp,
     ) -> Vec<(SeatId, ArrivalCode)> {
-        let mut codes: Vec<ArrivalCode> = Vec::with_capacity(self.seats.len());
         let mut out: Vec<(SeatId, ArrivalCode)> = Vec::with_capacity(self.seats.len());
-
         for seat in &self.seats {
             if seat.is_on_the_way() {
-                let code = ArrivalCode::generate(secret, self.id, seat.id, now, &codes);
-                codes.push(code);
+                let code = ArrivalCode::for_slot(secret, self.id, seat.code_slot, now);
                 out.push((seat.id, code));
             }
         }
@@ -322,13 +334,43 @@ impl Sesh {
         secret: &[u8; 32],
         now: Timestamp,
     ) -> Option<ArrivalCode> {
-        let pairs = self.current_arrival_codes(secret, now);
-        for (id, code) in pairs {
-            if id == seat_id {
-                return Some(code);
+        self.seats
+            .iter()
+            .find(|seat| seat.id == seat_id && seat.is_on_the_way())
+            .map(|seat| ArrivalCode::for_slot(secret, self.id, seat.code_slot, now))
+    }
+
+    /// Returns the smallest code slot no current seat holds, for a seat about to be taken.
+    #[must_use]
+    pub fn free_code_slot(&self) -> u16 {
+        let taken: BTreeSet<u16> = self.seats.iter().map(|seat| seat.code_slot).collect();
+        let mut slot: u16 = 0;
+        while taken.contains(&slot) {
+            slot = slot.saturating_add(1);
+        }
+        slot
+    }
+
+    /// Gives every seat a distinct code slot, keeping each seat's slot unless an earlier
+    /// seat already holds it. A board saved before slots existed reads them all as 0.
+    pub fn repair_code_slots(&mut self) {
+        let mut taken: BTreeSet<u16> = BTreeSet::new();
+        let mut clashing: Vec<usize> = Vec::new();
+        for (index, seat) in self.seats.iter().enumerate() {
+            if !taken.insert(seat.code_slot) {
+                clashing.push(index);
             }
         }
-        None
+        for index in clashing {
+            let mut slot: u16 = 0;
+            while taken.contains(&slot) {
+                slot = slot.saturating_add(1);
+            }
+            taken.insert(slot);
+            if let Some(seat) = self.seats.get_mut(index) {
+                seat.code_slot = slot;
+            }
+        }
     }
 
     /// Returns `true` if `code` is the seat's current code, or its previous code within

@@ -6,28 +6,28 @@ use axum::http::StatusCode;
 
 use crate::domain::{Notice, Sesh, SeshId, Timestamp};
 use crate::views::assets;
+use crate::views::calendar::CalendarSync;
 
-/// The person's appearance choice, remembered in a cookie.
+/// The person's appearance choice, remembered in a cookie. Sesh starts dark and switches
+/// only when the person chooses, so every page renders the same way on every device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Theme {
-    /// Follow the phone's light or dark setting.
-    #[default]
-    System,
-    /// Always light.
+    /// Light surfaces.
     Light,
-    /// Always dark.
+    /// Dark surfaces, the starting choice.
+    #[default]
     Dark,
 }
 
 impl Theme {
-    /// Reads a stored choice; anything unknown means "follow the system".
+    /// Reads a stored choice; anything else means the dark start.
     #[must_use]
     pub fn from_choice(value: &str) -> Self {
-        match value.trim() {
-            "light" => Self::Light,
-            "dark" => Self::Dark,
-            _ => Self::System,
+        if value.trim() == "light" {
+            Self::Light
+        } else {
+            Self::Dark
         }
     }
 
@@ -35,7 +35,6 @@ impl Theme {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::System => "system",
             Self::Light => "light",
             Self::Dark => "dark",
         }
@@ -52,23 +51,32 @@ pub struct PageContext<'a> {
     pub version: u64,
     /// One-time notices to show as banners.
     pub notices: &'a [Notice],
-    /// Light, dark, or follow the system.
+    /// Light or dark.
     pub theme: Theme,
     /// Optional Google profile photo URL for the signed-in person.
     pub avatar_url: Option<&'a str>,
+    /// Whether Google Calendar sync is offered here and on for this device.
+    pub calendar: CalendarSync,
 }
 
 impl<'a> PageContext<'a> {
-    /// Creates a page context that follows the system appearance.
+    /// Creates a page context with the dark start.
     #[must_use]
     pub const fn new(now: Timestamp, version: u64, notices: &'a [Notice]) -> Self {
         Self {
             now,
             version,
             notices,
-            theme: Theme::System,
+            theme: Theme::Dark,
             avatar_url: None,
+            calendar: CalendarSync::Unavailable,
         }
+    }
+
+    /// Sets whether Google Calendar sync is offered and on.
+    #[must_use]
+    pub const fn with_calendar(self, calendar: CalendarSync) -> Self {
+        Self { calendar, ..self }
     }
 
     /// Sets the appearance.
@@ -110,6 +118,34 @@ pub enum Chrome<'a> {
     Hidden,
 }
 
+/// Where a page opens on a wide screen, which keeps the board in view.
+///
+/// Phones always show each page on its own. On a wide screen with scripts, the board stays
+/// in view and a page marked here opens inside it instead. Without scripts every page still
+/// opens on its own, so the marker only ever adds to a working page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Wide {
+    /// A page of its own, as on a phone.
+    #[default]
+    Alone,
+    /// The detail pane beside the board's list: a sesh, an ask, or the way to a sesh.
+    Pane,
+    /// A sheet over the board: Post and You.
+    Sheet,
+}
+
+impl Wide {
+    /// The `data-wide` attribute scripts read, or nothing for a page of its own.
+    const fn attribute(self) -> &'static str {
+        match self {
+            Self::Alone => "",
+            Self::Pane => r#" data-wide="pane""#,
+            Self::Sheet => r#" data-wide="sheet""#,
+        }
+    }
+}
+
 /// Which changes refresh the open page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -136,12 +172,14 @@ pub struct Page<'a> {
     pub ctx: PageContext<'a>,
     /// Extra class names for `<main>` (trusted), or an empty string.
     pub main_class: &'a str,
+    /// Where the page opens on a wide screen.
+    pub wide: Wide,
     /// Page content as trusted HTML.
     pub body: &'a str,
 }
 
 impl<'a> Page<'a> {
-    /// Creates a page with no extra `<main>` classes.
+    /// Creates a page of its own with no extra `<main>` classes.
     #[must_use]
     pub const fn new(
         title: &'a str,
@@ -156,6 +194,7 @@ impl<'a> Page<'a> {
             live,
             ctx,
             main_class: "",
+            wide: Wide::Alone,
             body,
         }
     }
@@ -164,6 +203,12 @@ impl<'a> Page<'a> {
     #[must_use]
     pub const fn with_main_class(self, main_class: &'a str) -> Self {
         Self { main_class, ..self }
+    }
+
+    /// Sets where the page opens on a wide screen.
+    #[must_use]
+    pub const fn with_wide(self, wide: Wide) -> Self {
+        Self { wide, ..self }
     }
 }
 
@@ -245,15 +290,19 @@ pub fn time_tag(at: Timestamp) -> String {
     )
 }
 
-/// Renders the seat count for a board row: how many are left, full, or nothing for an
-/// open sesh. Text carries the meaning; the pill shape only groups it.
+/// Renders the seat count for a board row.
+///
+/// It says how many more can join right now, that the sesh is full, or, for an upcoming
+/// sesh whose seats saved ahead are taken, that the rest open at check-in. Text carries the
+/// meaning; the pill shape only groups it.
 #[must_use]
-pub fn seats_pill(free: Option<u8>) -> String {
-    match free {
-        None => String::new(),
-        Some(0) => String::from(r#"<span class="pill pill-full">Full</span>"#),
-        Some(1) => String::from(r#"<span class="pill">1 left</span>"#),
-        Some(left) => format!(r#"<span class="pill">{left} left</span>"#),
+pub fn seats_pill(sesh: &Sesh) -> String {
+    if sesh.is_full() {
+        return String::from(r#"<span class="pill pill-full">Full</span>"#);
+    }
+    match sesh.seats_free_now() {
+        0 => String::from(r#"<span class="pill">At check-in</span>"#),
+        free => format!(r#"<span class="pill">Room for {free}</span>"#),
     }
 }
 
@@ -291,18 +340,9 @@ pub fn render_page(page: &Page<'_>) -> String {
         Live::Board => String::from(r#" data-live="board""#),
         Live::Sesh(id) => format!(r#" data-live="sesh:{id}""#),
     };
-    let theme_colors = match theme {
-        Theme::System => String::from(
-            r##"<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">"##,
-        ),
-        Theme::Light => String::from(r##"<meta name="theme-color" content="#f2f2f7">"##),
-        Theme::Dark => String::from(r##"<meta name="theme-color" content="#000000">"##),
-    };
-    let color_scheme = match theme {
-        Theme::System => "light dark",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
+    let (theme_color, color_scheme) = match theme {
+        Theme::Light => ("#f2f2f7", "light"),
+        Theme::Dark => ("#000000", "dark"),
     };
     let chrome_class = match page.chrome {
         Chrome::Home => "chrome-home",
@@ -326,7 +366,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="{color_scheme}">
-{theme_colors}
+<meta name="theme-color" content="{theme_color}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sesh">
@@ -337,7 +377,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <link rel="stylesheet" href="/assets/app.css?v={version}">
 <script src="/assets/app.js?v={version}" defer></script>
 </head>
-<body class="{chrome_class}" data-now="{now}" data-version="{page_version}"{live}>
+<body class="{chrome_class}" data-now="{now}" data-version="{page_version}"{live}{wide}>
 {top}
 <main id="main" class="main {main_class}">
 {body}
@@ -357,12 +397,13 @@ pub fn render_page(page: &Page<'_>) -> String {
 <dialog id="calendar-sheet" class="confirm glass" aria-labelledby="calendar-title">
 <div class="confirm-body">
 <p id="calendar-title" class="confirm-title">Add to calendar</p>
-<p class="confirm-message">Pick your calendar app for a 10-minute reminder.</p>
+<p class="confirm-message">Pick your calendar.</p>
 <div class="calendar-choices">
 <a id="calendar-google" class="button button-prominent button-large" href="/" target="_blank" rel="noopener noreferrer">Google Calendar</a>
-<a id="calendar-outlook" class="button button-glass button-large" href="/" target="_blank" rel="noopener noreferrer">Outlook Calendar</a>
-<a id="calendar-ics" class="button button-glass button-large" href="/">Apple / Device Calendar (.ics)</a>
+<a id="calendar-outlook" class="button button-glass button-large" href="/" target="_blank" rel="noopener noreferrer">Outlook</a>
+<a id="calendar-ics" class="button button-glass button-large" href="/">Calendar file</a>
 </div>
+<p class="calendar-note">Google and Outlook use your usual reminder. The file sets one 10 minutes before.</p>
 <form method="dialog" class="calendar-close">
 <button class="button button-plain button-large" value="cancel">Cancel</button>
 </form>
@@ -373,6 +414,7 @@ pub fn render_page(page: &Page<'_>) -> String {
         theme_name = theme.as_str(),
         now = page.ctx.now.as_secs(),
         page_version = page.ctx.version,
+        wide = page.wide.attribute(),
         main_class = page.main_class,
         body = page.body,
     )

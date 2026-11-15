@@ -2,9 +2,9 @@
 
 use axum::http::{StatusCode, header};
 
-use cs437_saab_hack::config::RunMode;
-use cs437_saab_hack::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
-use cs437_saab_hack::http::AuthSession;
+use sesh::config::RunMode;
+use sesh::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
+use sesh::http::AuthSession;
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
 #[cfg(test)]
@@ -22,10 +22,10 @@ mod support {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    use cs437_saab_hack::config::{GoogleConfig, RunMode};
-    use cs437_saab_hack::domain::{SeshId, Timestamp};
-    use cs437_saab_hack::http::AuthSession;
-    use cs437_saab_hack::{AppConfig, AppState, build_router};
+    use sesh::config::{GoogleConfig, RunMode};
+    use sesh::domain::{SeshId, Timestamp};
+    use sesh::http::AuthSession;
+    use sesh::{AppConfig, AppState, build_router};
 
     /// The OAuth client the fake Google issues tokens for.
     pub(crate) const CLIENT_ID: &str = "client-1.apps.googleusercontent.com";
@@ -56,6 +56,14 @@ mod support {
     pub(crate) fn test_app_with_feedback(url: &str) -> TestApp {
         let mut config = AppConfig::for_testing();
         config.feedback_url = Some(url.to_owned());
+        app_from(config)
+    }
+
+    /// A development app that passes feedback on to `url` with a shared `secret`.
+    pub(crate) fn test_app_with_feedback_secret(url: &str, secret: &str) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.feedback_url = Some(url.to_owned());
+        config.feedback_secret = Some(secret.to_owned());
         app_from(config)
     }
 
@@ -698,6 +706,50 @@ async fn five_wrong_codes_lock_entry_even_for_the_right_code() {
 }
 
 #[tokio::test]
+async fn upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let saver = app.cookie("saver@iitgn.ac.in", "Asha");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Meera");
+    let start = Timestamp::now().plus_mins(180).format_ist_datetime_local();
+    let body = format!(
+        "description=Chess+openings&place=Library&start_mode=later&start_at={start}&until=60&seats=2"
+    );
+    let sesh_id = app.post_sesh(&host, &body).await;
+    drop(
+        app.post(&format!("/sesh/{sesh_id}/join"), Some(&saver), "eta=5")
+            .await,
+    );
+
+    // Act
+    let page = support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&viewer)).await).await;
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let refused = app
+        .post(&format!("/sesh/{sesh_id}/join"), Some(&viewer), "eta=5")
+        .await;
+
+    // Assert
+    assert!(
+        page.contains("The rest open when the host checks in"),
+        "the sesh page says why its other seat cannot be saved yet"
+    );
+    assert!(
+        !page.contains(&format!(r#"action="/sesh/{sesh_id}/join""#)),
+        "there is nothing to tap until check-in"
+    );
+    assert!(
+        board.contains("At check-in"),
+        "the board says the remaining seat opens at check-in"
+    );
+    assert_eq!(
+        support::location(&refused),
+        format!("/sesh/{sesh_id}"),
+        "a forced save is refused and returns to the sesh"
+    );
+}
+
+#[tokio::test]
 async fn early_check_in_is_refused_with_a_reason() {
     // Arrange
     let app = support::test_app(RunMode::Development);
@@ -834,7 +886,7 @@ async fn pages_are_private_and_revalidated_while_assets_are_cached_for_good() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let user = app.cookie("student@iitgn.ac.in", "Riya");
-    let version = cs437_saab_hack::views::assets::version();
+    let version = sesh::views::assets::version();
 
     // Act
     let page = app.get("/", Some(&user)).await;
@@ -882,32 +934,31 @@ async fn google_sign_in_is_hidden_until_configured() {
 }
 
 #[tokio::test]
-async fn appearance_choice_is_remembered_and_rendered_on_first_paint() {
+async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let user = app.cookie("student@iitgn.ac.in", "Riya");
 
     // Act
-    let dark = app.post("/you/theme", Some(&user), "theme=dark").await;
-    let theme = support::set_cookie(&dark, "sesh_theme");
+    let first_visit = support::body_text(app.get("/", Some(&user)).await).await;
+    let light = app.post("/you/theme", Some(&user), "theme=light").await;
+    let theme = support::set_cookie(&light, "sesh_theme");
     let page = support::body_text(app.get("/", Some(&format!("{user}; {theme}"))).await).await;
-    let automatic = app.post("/you/theme", Some(&user), "theme=system").await;
-    let cleared = automatic
-        .headers()
-        .get(header::SET_COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
+    let you = support::body_text(app.get("/you", Some(&format!("{user}; {theme}"))).await).await;
 
     // Assert
-    assert_eq!(theme, "sesh_theme=dark", "the choice is kept in a cookie");
     assert!(
-        page.contains(r#"<html lang="en" data-theme="dark">"#),
+        first_visit.contains(r#"<html lang="en" data-theme="dark">"#),
+        "a first visit starts dark on every device"
+    );
+    assert_eq!(theme, "sesh_theme=light", "the choice is kept in a cookie");
+    assert!(
+        page.contains(r#"<html lang="en" data-theme="light">"#),
         "the server renders the chosen appearance, so pages never flash the other one"
     );
     assert!(
-        cleared.contains("Max-Age=0"),
-        "Automatic forgets the choice and follows the phone again"
+        you.contains(r#"value="light" checked"#) && !you.contains("Automatic"),
+        "the choice is Light or Dark, with no third option that follows the phone"
     );
 }
 
@@ -973,7 +1024,7 @@ async fn custom_end_time_and_no_seat_limit_post_as_chosen() {
     let now = Timestamp::now();
     let end = now.plus_mins(200).round_to_minutes(5);
     let body = format!(
-        "description=Open+jam&place=Amphitheatre&start_mode=now&until=other&end_time={}&seats=open",
+        "description=Jam+session&place=Amphitheatre&start_mode=now&until=other&end_time={}&seats=20",
         end.format_ist_time_input()
     );
 
@@ -992,12 +1043,12 @@ async fn custom_end_time_and_no_seat_limit_post_as_chosen() {
     assert_eq!(
         response.status(),
         StatusCode::SEE_OTHER,
-        "a custom end and no seat limit are valid choices"
+        "a custom end and the most seats are valid choices"
     );
     assert_eq!(
         sesh,
-        Some((end, SeatCapacity::open())),
-        "the sesh ends at the chosen clock time and takes anyone"
+        Some((end, SeatCapacity::try_new(20).expect("20 seats are valid"))),
+        "the sesh ends at the chosen clock time and holds 20 seats"
     );
 }
 
@@ -1245,7 +1296,7 @@ async fn email_addresses_are_never_shown_on_any_page_or_kept_on_the_server() {
 async fn app_scripts_never_ask_for_location() {
     // Arrange
     let app = support::test_app(RunMode::Development);
-    let version = cs437_saab_hack::views::assets::version();
+    let version = sesh::views::assets::version();
 
     // Act
     let script =
@@ -1380,6 +1431,44 @@ async fn feedback_reaches_the_team_without_a_name_and_is_not_kept() {
     assert!(
         !saved.contains("Board feels fast"),
         "Sesh itself keeps no copy of the note"
+    );
+}
+
+#[tokio::test]
+async fn feedback_is_limited_to_five_notes_an_hour_and_carries_the_sheet_secret() {
+    // Arrange
+    let (url, received) = support::fake_sheet(true).await;
+    let app = support::test_app_with_feedback_secret(&url, "sheet-secret");
+    let user = app.cookie("meera.r@iitgn.ac.in", "Meera");
+
+    // Act
+    let mut sent = Vec::new();
+    for note in 1_u8..=6 {
+        let body = format!("message=Note+{note}");
+        sent.push(app.post("/you/feedback", Some(&user), &body).await.status());
+    }
+    let after_limit = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    let notes = received.lock().expect("sheet lock").clone();
+    assert_eq!(
+        notes.len(),
+        5,
+        "one person reaches the sheet at most five times an hour"
+    );
+    assert!(
+        notes
+            .iter()
+            .all(|note| note.contains(r#""secret":"sheet-secret""#)),
+        "every note carries the shared secret, so the sheet can refuse notes from anywhere else"
+    );
+    assert!(
+        sent.iter().all(|status| *status == StatusCode::SEE_OTHER),
+        "each attempt returns to You, the refused one included"
+    );
+    assert!(
+        after_limit.contains("5 notes an hour"),
+        "the sixth note is refused with the reason"
     );
 }
 
@@ -1609,7 +1698,7 @@ async fn post_form_says_the_seat_count_does_not_include_the_host() {
 
     // Assert
     assert!(
-        html.contains("Seats for others") && html.contains("Not counting you"),
+        html.contains(r#"for="seats">Room for</label>"#) && html.contains("Not counting you"),
         "a first-time poster can tell from the form alone that the host is not one of the seats"
     );
 }
@@ -1730,11 +1819,201 @@ async fn host_sees_how_many_said_maybe_but_not_who() {
         "the host never sees who said maybe"
     );
     assert!(
-        public.contains("2 of 2 left"),
+        public.contains("Room for 2 more"),
         "maybes hold no seats, so both seats are still free"
     );
     assert!(
         !public.contains("said maybe") && !board.contains("said maybe"),
         "nobody but the host sees the count"
+    );
+}
+
+#[tokio::test]
+async fn seat_count_is_a_number_from_1_to_20_set_with_a_stepper() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let first = app.cookie("first@iitgn.ac.in", "Asha");
+    let second = app.cookie("second@iitgn.ac.in", "Kabir");
+    let third = app.cookie("third@iitgn.ac.in", "Meera");
+    let fourth = app.cookie("fourth@iitgn.ac.in", "Zoya");
+    let base = "place=Library&start_mode=now&until=120";
+
+    // Act
+    let form = support::body_text(app.get("/post", Some(&first)).await).await;
+    let typed = app
+        .post(
+            "/post",
+            Some(&first),
+            &format!("description=Typed&{base}&seats=7"),
+        )
+        .await;
+    let most = app
+        .post(
+            "/post",
+            Some(&second),
+            &format!("description=Most&{base}&seats=20"),
+        )
+        .await;
+    let too_many = app
+        .post(
+            "/post",
+            Some(&third),
+            &format!("description=Too+many&{base}&seats=25"),
+        )
+        .await;
+    let too_many_status = too_many.status();
+    let refused = support::body_text(too_many).await;
+    let cleared = app
+        .post(
+            "/post",
+            Some(&fourth),
+            &format!("description=Cleared&{base}&seats="),
+        )
+        .await;
+    let cleared_status = cleared.status();
+    let capacities = app
+        .state
+        .with_board(|board| {
+            [SeshId::new(1), SeshId::new(2)].map(|id| board.get_sesh(id).map(|s| s.capacity))
+        })
+        .expect("lock ok");
+
+    // Assert
+    assert!(
+        form.contains("data-stepper")
+            && form.contains(r#"id="seats" name="seats" type="text" inputmode="numeric""#)
+            && !form.contains("<select"),
+        "seats are a short number with minus and plus, not a long list"
+    );
+    assert!(
+        !form.contains("No limit") && !form.contains("seats_open"),
+        "there is no unlimited choice: a sesh is a group, not an audience"
+    );
+    assert_eq!(
+        (typed.status(), most.status()),
+        (StatusCode::SEE_OTHER, StatusCode::SEE_OTHER),
+        "any count from 1 to 20 posts"
+    );
+    assert_eq!(
+        capacities,
+        [
+            Some(SeatCapacity::try_new(7).expect("7 seats is valid")),
+            Some(SeatCapacity::try_new(20).expect("20 seats is valid"))
+        ],
+        "the sesh takes the count that was set"
+    );
+    assert!(
+        too_many_status.is_client_error()
+            && refused.contains("from 1 to 20")
+            && refused.contains(r#"value="25""#)
+            && refused.contains("Too many"),
+        "a count above 20 is refused with the reason, keeping what was typed"
+    );
+    assert!(
+        cleared_status.is_client_error(),
+        "a cleared count is refused rather than quietly posting a default"
+    );
+}
+
+#[tokio::test]
+async fn asking_puts_one_line_on_the_board_that_anyone_can_host() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let asker = app.cookie("riya@iitgn.ac.in", "Riya");
+    let viewer = app.cookie("arjun@iitgn.ac.in", "Arjun");
+    let ask_sheet = support::body_text(app.get("/post?mode=ask", Some(&asker)).await).await;
+
+    // Act
+    let posted_ask = app
+        .post("/asks", Some(&asker), "text=Laser+cutter+basics")
+        .await;
+    let ask_path = support::location(&posted_ask);
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let joined = app
+        .post(&format!("{ask_path}/join"), Some(&viewer), "")
+        .await;
+    let ask_page = support::body_text(app.get(&ask_path, Some(&viewer)).await).await;
+    let ask_id = ask_path.trim_start_matches("/asks/").to_owned();
+    let host_sheet =
+        support::body_text(app.get(&format!("/post?ask={ask_id}"), Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        ask_sheet.contains(r#"action="/asks""#)
+            && ask_sheet.contains(r#"aria-current="page">Ask</a>"#),
+        "the post sheet has an Ask mode with one line to fill in"
+    );
+    assert!(ask_path.starts_with("/asks/"), "asking opens the new ask");
+    assert!(
+        board.contains("Asked for") && board.contains("Laser cutter basics"),
+        "the board lists asks below the seshes"
+    );
+    assert!(!board.contains("Riya"), "an ask never shows who asked");
+    assert_eq!(
+        support::location(&joined),
+        ask_path,
+        "I'd join returns to the ask"
+    );
+    assert!(
+        ask_page.contains("2 people") && ask_page.contains("Not anymore"),
+        "the ask counts the asker and the new joiner, and offers to take it back"
+    );
+    assert!(
+        host_sheet.contains(r#"value="Laser cutter basics""#)
+            && host_sheet.contains(&format!(r#"name="from_ask" value="{ask_id}""#)),
+        "Host this opens the post form with the line filled in"
+    );
+}
+
+#[tokio::test]
+async fn wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Asha");
+    let sesh_id = app.post_live_sesh(&host, "Chess+openings", 3).await;
+    let asked = app
+        .post("/asks", Some(&viewer), "text=Laser+cutter+basics")
+        .await;
+    let ask_path = support::location(&asked);
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let detail =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}"), Some(&viewer)).await).await;
+    let ask = support::body_text(app.get(&ask_path, Some(&viewer)).await).await;
+    let post = support::body_text(app.get("/post", Some(&viewer)).await).await;
+    let you = support::body_text(app.get("/you", Some(&viewer)).await).await;
+    let badge =
+        support::body_text(app.get(&format!("/sesh/{sesh_id}/host"), Some(&host)).await).await;
+
+    // Assert
+    assert!(
+        board.contains(r#"<section id="pane" class="pane""#)
+            && board.contains("Pick a sesh or an ask to see it here."),
+        "the board has a pane beside the list, quiet until something is picked"
+    );
+    assert!(
+        board.contains(&format!(
+            r#"<a class="row row-link" href="/sesh/{sesh_id}">"#
+        )) && board.contains(&format!(r#"href="{ask_path}""#)),
+        "every row stays a plain link to its own page, for phones and for scripts off"
+    );
+    assert!(
+        board.contains(r#"class="button button-prominent toolbar-post" href="/post""#)
+            && board.contains(r#"<dialog id="desk-sheet""#),
+        "the toolbar's Post is a plain link too, and the board holds the sheet it opens in"
+    );
+    assert!(
+        detail.contains(r#"data-wide="pane""#) && ask.contains(r#"data-wide="pane""#),
+        "a sesh and an ask say they open in the pane"
+    );
+    assert!(
+        post.contains(r#"data-wide="sheet""#) && you.contains(r#"data-wide="sheet""#),
+        "Post and You say they open as sheets over the board"
+    );
+    assert!(
+        !badge.contains("data-wide=") && !board.contains("data-wide="),
+        "the host badge stays a page of its own that fills the window, and the board is the window"
     );
 }

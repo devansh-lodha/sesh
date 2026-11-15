@@ -1,7 +1,9 @@
 //! Deterministic domain tests covering sesh, seat, timer, code, and notice rules.
 
-use cs437_saab_hack::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
-use cs437_saab_hack::domain::{
+use sesh::domain::ask::ASK_TTL_SECS;
+use sesh::domain::board::MAX_ASKS_PER_PERSON;
+use sesh::domain::sesh::{CODE_GRACE_SECS, MAX_WRONG_CODES};
+use sesh::domain::{
     BoardMutation, BoardState, Description, HostPrompt, Place, Sesh, SeshId, Timestamp,
 };
 
@@ -17,8 +19,8 @@ const MINUTE_START: u64 = 1_762_000_020;
     reason = "rustc's unreachable_pub requires pub(crate) in a test crate, which this nursery lint rejects"
 )]
 mod support {
-    use cs437_saab_hack::AppError;
-    use cs437_saab_hack::domain::{
+    use sesh::AppError;
+    use sesh::domain::{
         ArrivalCode, BoardState, Description, EtaMinutes, FinderNote, FirstName, Place,
         PostSeshInput, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
     };
@@ -45,17 +47,27 @@ mod support {
         seats: u8,
         now: Timestamp,
     ) -> Result<SeshId, AppError> {
-        let input = PostSeshInput::new(
+        let input = post_input(host, start_at, end_at, seats);
+        board.post_sesh(input, now).map(|(id, _)| id)
+    }
+
+    /// The input [`post`] sends, for tests that adjust it before posting.
+    pub(crate) fn post_input(
+        host: &Person,
+        start_at: Option<Timestamp>,
+        end_at: Timestamp,
+        seats: u8,
+    ) -> PostSeshInput {
+        PostSeshInput::new(
             host.id,
             host.name.clone(),
-            Description::try_new("Working through CS437 problem set 3")?,
-            Place::try_new("Library, 2nd floor")?,
-            FinderNote::parse_optional(Some("window table"))?,
+            Description::try_new("Working through problem set 3").expect("valid description"),
+            Place::try_new("Library, 2nd floor").expect("valid place"),
+            FinderNote::parse_optional(Some("window table")).expect("valid note"),
             start_at,
             end_at,
-            SeatCapacity::try_new(seats)?,
-        );
-        board.post_sesh(input, now).map(|(id, _)| id)
+            SeatCapacity::try_new(seats).expect("valid seats"),
+        )
     }
 
     pub(crate) fn join(
@@ -294,6 +306,104 @@ fn arrival_codes_are_unique_rotate_each_minute_and_expire_after_the_grace_window
     assert!(
         after_grace.is_err(),
         "an expired code is rejected once the grace window has passed"
+    );
+}
+
+#[test]
+fn every_arrival_code_changes_at_every_minute_and_never_repeats_another_seat() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let guests = [
+        support::person("Asha"),
+        support::person("Bilal"),
+        support::person("Chen"),
+    ];
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 5, now).expect("post succeeds");
+    let mut seats = Vec::new();
+    for guest in &guests {
+        seats.push(support::join(&mut board, guest, sesh_id, now).expect("join succeeds"));
+    }
+    let sesh = board.get_sesh(sesh_id).expect("sesh exists");
+
+    // Act
+    let mut repeats = 0_u32;
+    let mut shared = 0_u32;
+    let mut previous: Vec<u16> = Vec::new();
+    for minute in 0..5_000 {
+        let at = now.plus_mins(minute);
+        let mut codes: Vec<u16> = Vec::new();
+        for &seat in &seats {
+            let code = sesh
+                .arrival_code_for_seat(seat, &TEST_SECRET, at)
+                .expect("an on-the-way seat has a code");
+            codes.push(code.get());
+        }
+        for (index, code) in codes.iter().enumerate() {
+            if previous.get(index) == Some(code) {
+                repeats = repeats.saturating_add(1);
+            }
+            if codes.iter().filter(|other| *other == code).count() > 1 {
+                shared = shared.saturating_add(1);
+            }
+        }
+        previous = codes;
+    }
+
+    // Assert
+    assert_eq!(
+        repeats, 0,
+        "a code always changes at the minute, so an old code never outlives its grace window"
+    );
+    assert_eq!(
+        shared, 0,
+        "two people on the way never see the same code in the same minute"
+    );
+}
+
+#[test]
+fn arrival_codes_never_shift_when_someone_else_arrives_or_leaves() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let host = support::person("Host");
+    let arriving = support::person("Arjun");
+    let leaving = support::person("Leela");
+    let staying = support::person("Sam");
+    let sesh_id =
+        support::post(&mut board, &host, None, now.plus_mins(60), 5, now).expect("post succeeds");
+    let arriving_seat = support::join(&mut board, &arriving, sesh_id, now).expect("join succeeds");
+    support::join(&mut board, &leaving, sesh_id, now).expect("join succeeds");
+    let staying_seat = support::join(&mut board, &staying, sesh_id, now).expect("join succeeds");
+    let before = board.clone();
+
+    // Act
+    board
+        .confirm_arrival_by_host(sesh_id, host.id, arriving_seat, now)
+        .expect("the host can mark an arrival");
+    board
+        .leave_sesh(sesh_id, leaving.id, now)
+        .expect("a seat holder can leave");
+    let mut shifted = 0_u32;
+    for minute in 0..900 {
+        let at = now.plus_mins(minute);
+        let was = before
+            .get_sesh(sesh_id)
+            .and_then(|sesh| sesh.arrival_code_for_seat(staying_seat, &TEST_SECRET, at));
+        let is = board
+            .get_sesh(sesh_id)
+            .and_then(|sesh| sesh.arrival_code_for_seat(staying_seat, &TEST_SECRET, at));
+        if was != is {
+            shifted = shifted.saturating_add(1);
+        }
+    }
+
+    // Assert
+    assert_eq!(
+        shifted, 0,
+        "the code beside someone's name stays put when others arrive or leave, in every minute"
     );
 }
 
@@ -1111,9 +1221,74 @@ fn checking_in_early_never_overlaps_a_sesh_still_running() {
 }
 
 #[test]
-fn an_eleventh_sesh_on_the_board_is_refused() {
+fn only_half_the_seats_can_be_saved_before_the_host_checks_in() {
     // Arrange
-    const CAP: u64 = 10;
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let start_at = now.plus_mins(60);
+    let host = support::person("Host");
+    let sesh_id = support::post(
+        &mut board,
+        &host,
+        Some(start_at),
+        start_at.plus_mins(60),
+        5,
+        now,
+    )
+    .expect("post succeeds");
+    let solo_id = support::post(
+        &mut board,
+        &support::person("Solo"),
+        Some(start_at),
+        start_at.plus_mins(60),
+        1,
+        now,
+    )
+    .expect("post succeeds");
+    let ahead = ["Asha", "Bilal", "Chen"].map(support::person);
+    let walk_ins = ["Dev", "Esha"].map(support::person);
+
+    // Act
+    let mut saved = Vec::new();
+    for person in &ahead {
+        saved.push(support::join(&mut board, person, sesh_id, now).is_ok());
+    }
+    let fourth_ahead = support::join(&mut board, &walk_ins[0], sesh_id, now);
+    let solo = support::join(&mut board, &support::person("Fatima"), solo_id, now);
+    let place = Place::try_new("AB 7/103").expect("valid place");
+    board
+        .check_in_sesh(sesh_id, host.id, place, start_at)
+        .expect("the host checks in");
+    let mut after_check_in = Vec::new();
+    for person in &walk_ins {
+        after_check_in.push(support::join(&mut board, person, sesh_id, start_at).is_ok());
+    }
+
+    // Assert
+    assert_eq!(
+        saved,
+        vec![true; 3],
+        "half the seats, rounded up, can be saved before the host checks in"
+    );
+    assert!(
+        fourth_ahead.is_err(),
+        "the rest stay free until check-in, for whoever is there"
+    );
+    assert!(
+        solo.is_ok(),
+        "a one-seat sesh can still have its seat saved, since half rounds up"
+    );
+    assert_eq!(
+        after_check_in,
+        vec![true; 2],
+        "once the host checks in, the remaining seats open to anyone"
+    );
+}
+
+#[test]
+fn a_fourth_sesh_on_the_board_is_refused() {
+    // Arrange
+    const CAP: u64 = 3;
     let mut board = BoardState::new(TEST_SECRET);
     let now = Timestamp::from_secs(MINUTE_START);
     let host = support::person("Host");
@@ -1122,17 +1297,17 @@ fn an_eleventh_sesh_on_the_board_is_refused() {
         let start = now.plus_mins(slot * 60);
         let start_at = (slot > 0).then_some(start);
         let id = support::post(&mut board, &host, start_at, start.plus_mins(30), 2, now)
-            .expect("ten seshes at different times are allowed");
+            .expect("three seshes at different times are allowed");
         first.get_or_insert(id);
     }
-    let eleventh_start = now.plus_mins(CAP * 60);
+    let fourth_start = now.plus_mins(CAP * 60);
 
     // Act
-    let eleventh = support::post(
+    let fourth = support::post(
         &mut board,
         &host,
-        Some(eleventh_start),
-        eleventh_start.plus_mins(30),
+        Some(fourth_start),
+        fourth_start.plus_mins(30),
         2,
         now,
     );
@@ -1142,16 +1317,16 @@ fn an_eleventh_sesh_on_the_board_is_refused() {
     let after_ending_one = support::post(
         &mut board,
         &host,
-        Some(eleventh_start),
-        eleventh_start.plus_mins(30),
+        Some(fourth_start),
+        fourth_start.plus_mins(30),
         2,
         now,
     );
 
     // Assert
     assert!(
-        eleventh.is_err(),
-        "one person can have at most 10 seshes on the board at once"
+        fourth.is_err(),
+        "one person can have at most 3 seshes on the board at once"
     );
     assert!(
         after_ending_one.is_ok(),
@@ -1278,7 +1453,7 @@ fn a_maybe_holds_no_seat_and_is_counted_for_the_host() {
     }
 
     // Act
-    let seats_left_after_maybes = board.get_sesh(sesh_id).and_then(Sesh::seats_left);
+    let seats_left_after_maybes = board.get_sesh(sesh_id).map(Sesh::seats_left);
     let first = support::join(&mut board, &support::person("Dev"), sesh_id, now);
     let second = support::join(&mut board, &support::person("Esha"), sesh_id, now);
 
@@ -1526,5 +1701,180 @@ fn maybes_hear_only_about_cancelling_or_ending_early() {
     assert!(
         board.notices_for(on_short.id).is_empty(),
         "a sesh ending on time sends maybes nothing"
+    );
+}
+
+#[test]
+fn an_ask_shows_how_many_would_join_and_never_who() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let keen = support::person("Arjun");
+    let undecided = support::person("Leela");
+    let text = Description::try_new("Laser cutter basics").expect("valid line");
+    let (ask_id, _) = board.post_ask(asker.id, text, now).expect("ask succeeds");
+
+    // Act
+    board
+        .toggle_would_join(ask_id, keen.id, now)
+        .expect("joining an open ask works");
+    board
+        .toggle_would_join(ask_id, undecided.id, now)
+        .expect("joining an open ask works");
+    board
+        .toggle_would_join(ask_id, undecided.id, now)
+        .expect("taking it back works");
+    let asker_tap = board.toggle_would_join(ask_id, asker.id, now);
+    let ask = board.get_ask(ask_id).expect("the ask is open");
+
+    // Assert
+    assert_eq!(
+        ask.would_join(),
+        2,
+        "the asker counts, plus everyone who tapped I'd join and did not take it back"
+    );
+    assert!(
+        asker_tap.is_ok_and(|mutation| mutation == BoardMutation::default()),
+        "the asker always counts, so their tap changes nothing"
+    );
+    let saved = serde_json::to_string(ask).expect("asks serialize");
+    assert!(
+        !saved.contains("Riya") && !saved.contains("Arjun"),
+        "an ask holds no names, only opaque ids"
+    );
+}
+
+#[test]
+fn hosting_an_ask_tells_everyone_who_wanted_it_and_takes_it_off_the_board() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let joiner = support::person("Arjun");
+    let host = support::person("Meera");
+    let text = Description::try_new("Laser cutter basics").expect("valid line");
+    let (ask_id, _) = board.post_ask(asker.id, text, now).expect("ask succeeds");
+    board
+        .toggle_would_join(ask_id, joiner.id, now)
+        .expect("joining works");
+    board
+        .toggle_would_join(ask_id, host.id, now)
+        .expect("joining works");
+    let start_at = now.plus_mins(3 * 24 * 60);
+    let input =
+        support::post_input(&host, Some(start_at), start_at.plus_mins(60), 4).answering(ask_id);
+
+    // Act
+    let (sesh_id, _) = board
+        .post_sesh(input, now)
+        .expect("hosting the ask succeeds");
+    let after_two_hours = now.plus_mins(120);
+    let _ = board.tick(after_two_hours);
+    let asker_notices = board.notices_for(asker.id).to_vec();
+    let joiner_notices = board.notices_for(joiner.id).to_vec();
+    let host_notices = board.notices_for(host.id).to_vec();
+    let _ = board.tick(start_at.plus_mins(61));
+
+    // Assert
+    assert!(
+        board.get_ask(ask_id).is_none(),
+        "a hosted ask leaves the board"
+    );
+    assert!(
+        asker_notices.iter().any(|n| n.sesh_id == Some(sesh_id))
+            && joiner_notices.iter().any(|n| n.sesh_id == Some(sesh_id)),
+        "the asker and everyone who would join are told, with a link to the sesh"
+    );
+    assert!(
+        host_notices.is_empty(),
+        "the new host is not told about their own sesh"
+    );
+    assert!(
+        asker_notices
+            .iter()
+            .all(|n| !n.body.contains("Meera") && !n.title.contains("Meera")),
+        "the notice never names the host"
+    );
+    assert!(
+        board.notices_for(asker.id).is_empty(),
+        "the notice outlasts the usual hour for a sesh days away, then goes when the sesh ends"
+    );
+    let totals = board
+        .daily_totals()
+        .get(&now.format_ist_date())
+        .copied()
+        .unwrap_or_default();
+    assert_eq!(
+        (totals.asks_posted, totals.asks_hosted),
+        (1, 1),
+        "daily totals count asks posted and hosted, with nothing about who"
+    );
+}
+
+#[test]
+fn asks_are_limited_per_person_and_leave_the_board_after_a_week() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let other = support::person("Arjun");
+    let lines = ["Laser cutter", "Soldering", "Sourdough", "Chess openings"];
+    let mut results = Vec::new();
+
+    // Act
+    for line in lines {
+        let text = Description::try_new(line).expect("valid line");
+        results.push(board.post_ask(asker.id, text, now).is_ok());
+    }
+    let other_text = Description::try_new("Juggling").expect("valid line");
+    let (other_id, _) = board
+        .post_ask(other.id, other_text, now)
+        .expect("someone else can still ask");
+    let just_before = board.list_asks("").len();
+    let _ = board.tick(now.plus_secs(ASK_TTL_SECS));
+    let after_a_week = board.list_asks("").len();
+    let gone = board.get_ask(other_id).is_none();
+
+    // Assert
+    let mut expected = vec![true; MAX_ASKS_PER_PERSON];
+    expected.push(false);
+    assert_eq!(
+        results, expected,
+        "a person can have up to three asks open at once"
+    );
+    assert_eq!(just_before, 4, "every open ask is on the board");
+    assert!(
+        after_a_week == 0 && gone,
+        "asks leave the board 7 days after they were posted"
+    );
+}
+
+#[test]
+fn an_ask_stays_on_the_board_for_exactly_seven_days() {
+    // Arrange
+    const SEVEN_DAYS_SECS: u64 = 7 * 24 * 60 * 60;
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asker = support::person("Riya");
+    let text = Description::try_new("Laser cutter").expect("valid line");
+    let (ask_id, _) = board
+        .post_ask(asker.id, text, now)
+        .expect("a first ask is accepted");
+
+    // Act
+    let _ = board.tick(now.plus_secs(SEVEN_DAYS_SECS - 1));
+    let listed_a_second_before = board.get_ask(ask_id).is_some();
+    let _ = board.tick(now.plus_secs(SEVEN_DAYS_SECS));
+    let listed_at_seven_days = board.get_ask(ask_id).is_some();
+
+    // Assert
+    assert!(
+        listed_a_second_before,
+        "an ask stays on the board for the whole 7 days"
+    );
+    assert!(
+        !listed_at_seven_days,
+        "an ask leaves the board exactly 7 days after it was posted"
     );
 }

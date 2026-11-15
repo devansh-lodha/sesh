@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::ask::Ask;
 use crate::domain::code::ArrivalCode;
 use crate::domain::sesh::{
     HOST_CHECKIN_GRACE_SECS, HOST_PROMPT_DEADLINE_SECS, HostPrompt, SEAT_HOLD_TIMEOUT_SECS,
     STILL_HERE_INTERVAL_SECS, Seat, SeatStatus, Sesh, SeshStatus,
 };
 use crate::domain::types::{
-    DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
+    AskId, DailyTotals, Description, EtaMinutes, FinderNote, FirstName, MAX_SCHEDULE_AHEAD_SECS,
     NOTICE_TTL_SECS, Notice, Place, SeatCapacity, SeatId, SeshId, Timestamp, UserId,
 };
 use crate::error::AppError;
@@ -25,12 +26,26 @@ const MAX_SESH_DURATION_SECS: u64 = 43_200;
 const PAST_START_GRACE_SECS: u64 = 300;
 
 /// Most seshes one person can have on the board at once, live and upcoming together: enough
-/// for a sesh every day of the week, too few for one account to fill the board.
-const MAX_SESHES_PER_HOST: usize = 10;
+/// to plan a few days ahead, too few for one person or club to fill the board.
+const MAX_SESHES_PER_HOST: usize = 3;
 
 /// Most seshes one person can say maybe to at once: room to weigh a few options, too few
 /// to inflate every host's count.
 pub const MAX_MAYBES_PER_PERSON: usize = 3;
+
+/// Most asks one person can have open at once: room for a few wishes, too few to flood the
+/// board.
+pub const MAX_ASKS_PER_PERSON: usize = 3;
+
+/// Feedback notes one person can send in an hour: enough for real notes, too few to flood
+/// the team's sheet.
+pub const MAX_FEEDBACK_PER_HOUR: usize = 5;
+
+/// The window the feedback allowance counts over (1 hour).
+const FEEDBACK_WINDOW_SECS: u64 = 3_600;
+
+/// Start of the clock that seeds ids on a start with no saved board: 1 Nov 2026, 00:00 UTC.
+const ID_CLOCK_EPOCH_SECS: u64 = 1_793_491_200;
 
 /// The live board saved across a restart, so a deploy drops no one's sesh or seat. The
 /// signing secret comes from configuration and daily totals have their own file, so
@@ -44,6 +59,10 @@ pub struct BoardSnapshot {
     next_seat_id: u64,
     seshes: Vec<Sesh>,
     notices: Vec<SavedNotices>,
+    #[serde(default)]
+    next_ask_id: u64,
+    #[serde(default)]
+    asks: Vec<Ask>,
 }
 
 impl BoardSnapshot {
@@ -62,7 +81,7 @@ impl BoardSnapshot {
     /// Returns `true` when there is nothing worth saving.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.seshes.is_empty() && self.notices.is_empty()
+        self.seshes.is_empty() && self.notices.is_empty() && self.asks.is_empty()
     }
 
     /// Returns how many seshes the snapshot holds.
@@ -97,11 +116,23 @@ pub struct PostSeshInput {
     pub start_at: Option<Timestamp>,
     /// End timestamp.
     pub end_at: Timestamp,
-    /// Seats offered: 1 to 20, or open to anyone.
+    /// Seats offered to people other than the host, from 1 to 20.
     pub capacity: SeatCapacity,
+    /// The ask this sesh answers, if it was posted from Host this.
+    pub from_ask: Option<AskId>,
 }
 
 impl PostSeshInput {
+    /// Marks the sesh as answering `ask`: once posted, everyone who wanted it is told and
+    /// the ask leaves the board.
+    #[must_use]
+    pub fn answering(self, ask: AskId) -> Self {
+        Self {
+            from_ask: Some(ask),
+            ..self
+        }
+    }
+
     /// Constructs a new `PostSeshInput`.
     #[must_use]
     #[expect(
@@ -127,6 +158,7 @@ impl PostSeshInput {
             start_at,
             end_at,
             capacity,
+            from_ask: None,
         }
     }
 }
@@ -153,6 +185,16 @@ impl BoardMutation {
         Self {
             changed: true,
             scope: Some(id),
+            totals_updated: false,
+        }
+    }
+
+    /// A change that may touch the whole board, such as an ask.
+    #[must_use]
+    pub const fn board() -> Self {
+        Self {
+            changed: true,
+            scope: None,
             totals_updated: false,
         }
     }
@@ -189,9 +231,14 @@ pub struct BoardState {
     hmac_secret: [u8; 32],
     next_sesh_id: u64,
     next_seat_id: u64,
+    next_ask_id: u64,
     seshes: BTreeMap<SeshId, Sesh>,
+    asks: BTreeMap<AskId, Ask>,
     notices: BTreeMap<UserId, Vec<Notice>>,
     daily_totals: BTreeMap<String, DailyTotals>,
+    /// When each person sent feedback in the last hour, for the hourly allowance. Only the
+    /// times, never the notes; not saved across a restart.
+    feedback_sent: BTreeMap<UserId, Vec<Timestamp>>,
 }
 
 impl BoardState {
@@ -211,10 +258,52 @@ impl BoardState {
             hmac_secret,
             next_sesh_id: 1,
             next_seat_id: 1,
+            next_ask_id: 1,
             seshes: BTreeMap::new(),
+            asks: BTreeMap::new(),
             notices: BTreeMap::new(),
             daily_totals,
+            feedback_sent: BTreeMap::new(),
         }
+    }
+
+    /// Moves the next ids past every id an earlier run could have given out, for a start
+    /// with no saved board. Ids then follow the clock in seconds, which no run outpaces, so
+    /// an old link, such as one in a calendar entry, never opens someone else's sesh.
+    pub fn start_ids_from_clock(&mut self, now: Timestamp) {
+        let floor = now.as_secs().saturating_sub(ID_CLOCK_EPOCH_SECS).max(1);
+        self.next_sesh_id = self.next_sesh_id.max(floor);
+        self.next_seat_id = self.next_seat_id.max(floor);
+        self.next_ask_id = self.next_ask_id.max(floor);
+    }
+
+    /// Refuses a note beyond the hourly feedback allowance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Conflict`] once `user_id` has sent
+    /// [`MAX_FEEDBACK_PER_HOUR`] notes in the last hour.
+    pub fn check_feedback_allowance(
+        &self,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<(), AppError> {
+        let cutoff = now.minus_secs(FEEDBACK_WINDOW_SECS);
+        let recent = self
+            .feedback_sent
+            .get(&user_id)
+            .map_or(0, |sent| sent.iter().filter(|at| **at > cutoff).count());
+        if recent >= MAX_FEEDBACK_PER_HOUR {
+            return Err(AppError::Conflict(format!(
+                "you can send {MAX_FEEDBACK_PER_HOUR} notes an hour, so try again a little later"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Counts a sent note toward `user_id`'s hourly allowance.
+    pub fn record_feedback(&mut self, user_id: UserId, now: Timestamp) {
+        self.feedback_sent.entry(user_id).or_default().push(now);
     }
 
     /// Returns the server HMAC secret used for arrival codes and opaque IDs.
@@ -246,6 +335,8 @@ impl BoardState {
             next_seat_id: self.next_seat_id,
             seshes: self.seshes.values().cloned().collect(),
             notices,
+            next_ask_id: self.next_ask_id,
+            asks: self.asks.values().cloned().collect(),
         }
     }
 
@@ -256,12 +347,19 @@ impl BoardState {
         let mut next_sesh_id = snapshot.next_sesh_id.max(1);
         let mut next_seat_id = snapshot.next_seat_id.max(1);
         let mut seshes = BTreeMap::new();
-        for sesh in snapshot.seshes {
+        for mut sesh in snapshot.seshes {
             next_sesh_id = next_sesh_id.max(sesh.id.get().saturating_add(1));
             for seat in &sesh.seats {
                 next_seat_id = next_seat_id.max(seat.id.get().saturating_add(1));
             }
+            sesh.repair_code_slots();
             seshes.insert(sesh.id, sesh);
+        }
+        let mut next_ask_id = snapshot.next_ask_id.max(1);
+        let mut asks = BTreeMap::new();
+        for ask in snapshot.asks {
+            next_ask_id = next_ask_id.max(ask.id.get().saturating_add(1));
+            asks.insert(ask.id, ask);
         }
         let mut notices = BTreeMap::new();
         for saved in snapshot.notices {
@@ -271,7 +369,9 @@ impl BoardState {
         }
         self.next_sesh_id = next_sesh_id;
         self.next_seat_id = next_seat_id;
+        self.next_ask_id = next_ask_id;
         self.seshes = seshes;
+        self.asks = asks;
         self.notices = notices;
     }
 
@@ -333,6 +433,105 @@ impl BoardState {
         live.sort_by_key(|s| (s.start_at, s.id));
         upcoming.sort_by_key(|s| (s.start_at, s.id));
         (live, upcoming)
+    }
+
+    /// Returns an open ask by ID, if it exists.
+    #[must_use]
+    pub fn get_ask(&self, id: AskId) -> Option<&Ask> {
+        self.asks.get(&id)
+    }
+
+    /// Returns open asks, newest first, optionally filtered by words in their line.
+    #[must_use]
+    pub fn list_asks(&self, search_query: &str) -> Vec<&Ask> {
+        let mut asks: Vec<&Ask> = self
+            .asks
+            .values()
+            .filter(|ask| ask.matches_search(search_query))
+            .collect();
+        asks.sort_by_key(|ask| std::cmp::Reverse((ask.asked_at, ask.id)));
+        asks
+    }
+
+    /// Asks for a sesh on `text`. The ask carries no time, place, or name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Conflict`] if `asker` already has [`MAX_ASKS_PER_PERSON`] open
+    /// asks.
+    pub fn post_ask(
+        &mut self,
+        asker: UserId,
+        text: Description,
+        now: Timestamp,
+    ) -> Result<(AskId, BoardMutation), AppError> {
+        let _ = self.tick(now);
+
+        let open = self.asks.values().filter(|ask| ask.asker == asker);
+        if open.count() >= MAX_ASKS_PER_PERSON {
+            return Err(AppError::Conflict(format!(
+                "you can have up to {MAX_ASKS_PER_PERSON} asks open at once"
+            )));
+        }
+        let id = AskId::new(self.next_ask_id);
+        self.next_ask_id = self.next_ask_id.saturating_add(1);
+        let ask = Ask {
+            id,
+            asker,
+            text,
+            asked_at: now,
+            joiners: BTreeSet::new(),
+        };
+        drop(self.asks.insert(id, ask));
+        let entry = self.daily_totals.entry(now.format_ist_date()).or_default();
+        entry.asks_posted = entry.asks_posted.saturating_add(1);
+
+        Ok((id, BoardMutation::board().with_totals()))
+    }
+
+    /// Adds `user_id` to the people who would join an ask, or takes them back off. The
+    /// asker always counts, so their tap changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::NotFound`] if the ask was hosted, removed, or has expired.
+    pub fn toggle_would_join(
+        &mut self,
+        ask_id: AskId,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<BoardMutation, AppError> {
+        let _ = self.tick(now);
+
+        let ask = self.asks.get_mut(&ask_id).ok_or_else(ask_not_found)?;
+        if ask.asker == user_id {
+            return Ok(BoardMutation::default());
+        }
+        if !ask.joiners.remove(&user_id) {
+            ask.joiners.insert(user_id);
+        }
+        Ok(BoardMutation::board())
+    }
+
+    /// Removes an ask; only the person who asked can.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError`] if the ask is gone or the caller did not ask it.
+    pub fn remove_ask(
+        &mut self,
+        ask_id: AskId,
+        user_id: UserId,
+        now: Timestamp,
+    ) -> Result<BoardMutation, AppError> {
+        let _ = self.tick(now);
+
+        let ask = self.asks.get(&ask_id).ok_or_else(ask_not_found)?;
+        if ask.asker != user_id {
+            return Err(AppError::Forbidden);
+        }
+        drop(self.asks.remove(&ask_id));
+        Ok(BoardMutation::board())
     }
 
     /// Returns the unseen notices for `user_id`, oldest first, without consuming them.
@@ -430,14 +629,14 @@ impl BoardState {
 
     /// Posts a new sesh, live now or scheduled up to 7 days ahead.
     ///
-    /// A host may have up to 10 seshes on the board as long as their times never overlap.
+    /// A host may have up to 3 seshes on the board as long as their times never overlap.
     /// Going live now releases any seat the host holds elsewhere, since they are at their
     /// own table.
     ///
     /// # Errors
     ///
     /// Returns [`AppError::Validation`] if the times are invalid, or [`AppError::Conflict`]
-    /// if the host already has 10 seshes on the board or the new one overlaps another.
+    /// if the host already has 3 seshes on the board or the new one overlaps another.
     pub fn post_sesh(
         &mut self,
         input: PostSeshInput,
@@ -445,44 +644,7 @@ impl BoardState {
     ) -> Result<(SeshId, BoardMutation), AppError> {
         let _ = self.tick(now);
 
-        let (start_at, status) = match input.start_at {
-            Some(scheduled) => {
-                if scheduled.plus_secs(PAST_START_GRACE_SECS) < now {
-                    return Err(AppError::Validation(String::from(
-                        "start time cannot be in the past",
-                    )));
-                }
-                if scheduled > now.plus_secs(MAX_SCHEDULE_AHEAD_SECS) {
-                    return Err(AppError::Validation(String::from(
-                        "start time must be within the next 7 days",
-                    )));
-                }
-                if scheduled > now {
-                    (
-                        scheduled,
-                        SeshStatus::Scheduled {
-                            created_at: now,
-                            reminder_sent: false,
-                        },
-                    )
-                } else {
-                    (
-                        now,
-                        SeshStatus::Live {
-                            live_since: now,
-                            last_still_here_ack: now,
-                        },
-                    )
-                }
-            }
-            None => (
-                now,
-                SeshStatus::Live {
-                    live_since: now,
-                    last_still_here_ack: now,
-                },
-            ),
-        };
+        let (start_at, status) = start_and_status(input.start_at, now)?;
 
         if input.end_at <= start_at {
             return Err(AppError::Validation(String::from(
@@ -543,6 +705,11 @@ impl BoardState {
         if goes_live {
             self.increment_sesh_total(now);
             posted = posted.with_totals();
+        }
+        if let Some(ask_id) = input.from_ask
+            && self.answer_ask(ask_id, id, host_id, now)
+        {
+            posted = posted.merge(BoardMutation::board()).with_totals();
         }
         Ok((id, mutation.merge(posted)))
     }
@@ -607,14 +774,14 @@ impl BoardState {
         going_live.start_at = start_at;
         going_live.end_at = end_at;
         let fresh_hold = now.plus_secs(SEAT_HOLD_TIMEOUT_SECS);
-        let mut reserved_guests: Vec<UserId> = Vec::new();
+        let mut saved_seats: Vec<UserId> = Vec::new();
         for seat in &mut going_live.seats {
             if let SeatStatus::OnTheWay { eta, .. } = seat.status {
                 seat.status = SeatStatus::OnTheWay {
                     eta,
                     hold_expires_at: fresh_hold,
                 };
-                reserved_guests.push(seat.user_id);
+                saved_seats.push(seat.user_id);
             }
         }
         let title = going_live.description.to_string();
@@ -622,7 +789,7 @@ impl BoardState {
             "Now live at {}. Head over within 15 minutes.",
             going_live.place
         );
-        for guest_id in reserved_guests {
+        for guest_id in saved_seats {
             self.push_notice(guest_id, now, title.clone(), body.clone(), Some(sesh_id));
         }
         self.increment_sesh_total(now);
@@ -665,6 +832,11 @@ impl BoardState {
         if sesh.is_full() {
             return Err(AppError::Conflict(String::from("this sesh is full")));
         }
+        if sesh.seats_free_now() == 0 {
+            return Err(AppError::Conflict(String::from(
+                "the rest of the seats open when the host checks in",
+            )));
+        }
         if self.live_sesh_hosted_by(user_id).is_some() {
             return Err(AppError::Conflict(String::from(
                 "you cannot join a sesh while your own sesh is live",
@@ -680,6 +852,7 @@ impl BoardState {
         let released = self.release_seat_of(user_id);
         let seat_id = SeatId::new(self.next_seat_id);
         self.next_seat_id = self.next_seat_id.saturating_add(1);
+        let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         let seat = Seat {
             id: seat_id,
             user_id,
@@ -689,8 +862,8 @@ impl BoardState {
                 eta,
                 hold_expires_at,
             },
+            code_slot: target.free_code_slot(),
         };
-        let target = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         target.seats.push(seat);
         // The seat replaces the maybe; counting both would tell the host one person twice.
         let _ = target.maybes.remove(&user_id);
@@ -1309,6 +1482,15 @@ impl BoardState {
             }
         }
         mutation = mutation.merge(self.release_seat_of(user_id));
+        let asks_before = self.asks.len();
+        self.asks.retain(|_, ask| ask.asker != user_id);
+        let mut joins_dropped = false;
+        for ask in self.asks.values_mut() {
+            joins_dropped |= ask.joiners.remove(&user_id);
+        }
+        if joins_dropped || self.asks.len() != asks_before {
+            mutation = mutation.merge(BoardMutation::board());
+        }
         for sesh in self.seshes.values_mut() {
             if sesh.maybes.remove(&user_id).is_some() {
                 mutation = mutation.merge(BoardMutation::sesh(sesh.id));
@@ -1372,10 +1554,21 @@ impl BoardState {
             );
         }
 
+        let asks_before = self.asks.len();
+        self.asks.retain(|_, ask| now < ask.expires_at());
+        if self.asks.len() != asks_before {
+            mutation = mutation.merge(BoardMutation::board());
+        }
+
         let cutoff = now.minus_secs(NOTICE_TTL_SECS);
         self.notices.retain(|_, list| {
-            list.retain(|n| n.created_at > cutoff);
+            list.retain(|n| n.until.map_or(n.created_at > cutoff, |until| now < until));
             !list.is_empty()
+        });
+        let feedback_cutoff = now.minus_secs(FEEDBACK_WINDOW_SECS);
+        self.feedback_sent.retain(|_, sent| {
+            sent.retain(|at| *at > feedback_cutoff);
+            !sent.is_empty()
         });
 
         mutation
@@ -1431,6 +1624,19 @@ impl BoardState {
         body: String,
         sesh_id: Option<SeshId>,
     ) {
+        self.push_notice_until(user_id, now, title, body, sesh_id, None);
+    }
+
+    /// Queues a notice that lasts until `until` instead of the usual hour.
+    fn push_notice_until(
+        &mut self,
+        user_id: UserId,
+        now: Timestamp,
+        title: String,
+        body: String,
+        sesh_id: Option<SeshId>,
+        until: Option<Timestamp>,
+    ) {
         // A link to a sesh that no longer exists would be a dead end.
         let sesh_id = sesh_id.filter(|id| self.seshes.contains_key(id));
         let list = self.notices.entry(user_id).or_default();
@@ -1442,7 +1648,55 @@ impl BoardState {
             title,
             body,
             sesh_id,
+            until,
         });
+    }
+
+    /// Takes an ask off the board because `sesh_id` answers it, and tells everyone who
+    /// wanted it except the new host. The notice lasts until the sesh ends, since it may not
+    /// start for days. Returns `false` if the ask was already gone.
+    fn answer_ask(
+        &mut self,
+        ask_id: AskId,
+        sesh_id: SeshId,
+        host_id: UserId,
+        now: Timestamp,
+    ) -> bool {
+        let Some(ask) = self.asks.remove(&ask_id) else {
+            return false;
+        };
+        let Some(sesh) = self.seshes.get(&sesh_id) else {
+            return true;
+        };
+        let title = sesh.description.to_string();
+        let body = if sesh.is_live() {
+            format!("A sesh you asked for is on now at {}.", sesh.place)
+        } else {
+            format!(
+                "A sesh you asked for is on {} at {}.",
+                sesh.start_at.format_ist_display(now),
+                sesh.place
+            )
+        };
+        let until = Some(sesh.end_at);
+        let mut wanted: Vec<UserId> = Vec::with_capacity(ask.would_join());
+        wanted.push(ask.asker);
+        wanted.extend(ask.joiners.iter().copied());
+        for user_id in wanted {
+            if user_id != host_id {
+                self.push_notice_until(
+                    user_id,
+                    now,
+                    title.clone(),
+                    body.clone(),
+                    Some(sesh_id),
+                    until,
+                );
+            }
+        }
+        let entry = self.daily_totals.entry(now.format_ist_date()).or_default();
+        entry.asks_hosted = entry.asks_hosted.saturating_add(1);
+        true
     }
 
     fn increment_sesh_total(&mut self, now: Timestamp) {
@@ -1571,6 +1825,49 @@ fn expire_maybes(sesh: &mut Sesh, now: Timestamp) -> bool {
         let _ = sesh.maybes.remove(user_id);
     }
     !expired.is_empty()
+}
+
+/// Works out when a new sesh starts and whether it is live or upcoming. A start within the
+/// rounding grace, or none at all, means now.
+fn start_and_status(
+    requested: Option<Timestamp>,
+    now: Timestamp,
+) -> Result<(Timestamp, SeshStatus), AppError> {
+    let live = (
+        now,
+        SeshStatus::Live {
+            live_since: now,
+            last_still_here_ack: now,
+        },
+    );
+    let Some(scheduled) = requested else {
+        return Ok(live);
+    };
+    if scheduled.plus_secs(PAST_START_GRACE_SECS) < now {
+        return Err(AppError::Validation(String::from(
+            "start time cannot be in the past",
+        )));
+    }
+    if scheduled > now.plus_secs(MAX_SCHEDULE_AHEAD_SECS) {
+        return Err(AppError::Validation(String::from(
+            "start time must be within the next 7 days",
+        )));
+    }
+    if scheduled > now {
+        Ok((
+            scheduled,
+            SeshStatus::Scheduled {
+                created_at: now,
+                reminder_sent: false,
+            },
+        ))
+    } else {
+        Ok(live)
+    }
+}
+
+fn ask_not_found() -> AppError {
+    AppError::NotFound(String::from("this ask is no longer open"))
 }
 
 fn sesh_not_found() -> AppError {

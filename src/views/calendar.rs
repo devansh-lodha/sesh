@@ -1,6 +1,6 @@
-//! Calendar files, so people can add an upcoming sesh to their phone's calendar.
+//! Calendar files and controls, so people can put a sesh in their own calendar.
 //!
-//! The phone's own calendar gives a reliable reminder without Sesh storing anything or
+//! The person's own calendar gives a reliable reminder without Sesh storing anything or
 //! sending notifications. The file carries only what the board already shows.
 
 use crate::domain::{Sesh, Timestamp};
@@ -8,6 +8,43 @@ use crate::views::layout::{encode_query_value, escape_html, icon};
 
 /// Longest content line before folding, in bytes (RFC 5545 section 3.1).
 const MAX_LINE_BYTES: usize = 75;
+
+/// Whether Google Calendar sync is offered on this server and on for this device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CalendarSync {
+    /// The server has no Google client, so sync is not offered.
+    #[default]
+    Unavailable,
+    /// Offered, but not turned on for this device.
+    Off,
+    /// On for this device: the person's seshes appear in their Sesh calendar.
+    On,
+}
+
+/// Renders the quiet offer to keep every sesh in Google Calendar, returning to `back`.
+#[must_use]
+pub fn calendar_offer(back: &str, class: &str) -> String {
+    format!(
+        r#"<a class="{class}" href="{}">Keep every sesh in Google Calendar</a>"#,
+        calendar_connect_href(back)
+    )
+}
+
+/// The address that starts connecting Google Calendar and comes back to `back`.
+#[must_use]
+pub fn calendar_connect_href(back: &str) -> String {
+    format!("/auth/google/calendar?next={}", encode_query_value(back))
+}
+
+/// Renders the note that a sesh is already in the person's Google Calendar.
+#[must_use]
+pub fn calendar_synced(class: &str) -> String {
+    format!(
+        r#"<p class="{class} calendar-synced">{}In your Google Calendar</p>"#,
+        icon("check")
+    )
+}
 
 /// Whose calendar the event is for, which changes the reminder wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,9 +105,11 @@ pub fn render_calendar(
     out
 }
 
-/// Renders an "Add to calendar" control that opens a cross-platform calendar picker popup
-/// (Google Calendar, Outlook, or Apple/device `.ics`), while falling back to the `.ics` link
-/// when scripts are off.
+/// Renders an "Add to calendar" control that takes each device the shortest way in.
+///
+/// Scripts pick the path: iPhone, iPad, and Mac open the `.ics` file with its 10-minute
+/// alarm, Android opens Google Calendar with the event filled in, and other devices choose
+/// Google, Outlook, or the file. Without scripts the link opens the `.ics` file.
 #[must_use]
 pub fn calendar_action_link(sesh: &Sesh, class: &str) -> String {
     let id = sesh.id;
