@@ -92,6 +92,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S72 | Opening pages syncs a device's calendar at most once every two minutes. | calendar_sync::page_loads_sync_at_most_every_two_minutes |
 | S73 | If Google stops accepting the link, the next page clears it and says why; if the person declines calendar access, sync stays off and they are told. | calendar_sync::a_rejected_link_is_cleared_on_the_next_page, calendar_sync::declining_calendar_access_keeps_sync_off_and_says_why |
 | S74 | On a wide screen a picked sesh or ask opens in a pane beside the board, and Post and You open as sheets over it, yet each stays a plain link to its own page. | http_flows::wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets |
+| S75 | Nobody is booked in two places at once: a person cannot save a seat in a sesh that overlaps one they host, or post, extend, or move a sesh they host onto the time of the sesh they hold a seat in. | domain_lifecycle::saving_a_seat_that_overlaps_a_sesh_you_host_is_refused, domain_lifecycle::scheduling_or_moving_a_sesh_onto_your_seat_is_refused |
 
 ## Measured by hand, not yet a statement
 

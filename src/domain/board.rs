@@ -29,6 +29,10 @@ const PAST_START_GRACE_SECS: u64 = 300;
 /// to plan a few days ahead, too few for one person or club to fill the board.
 const MAX_SESHES_PER_HOST: usize = 3;
 
+/// Why a host cannot put a sesh on the time of the sesh they hold a seat in: nobody is booked
+/// in two places at once.
+const SEAT_CLASH: &str = "you have a seat in a sesh at that time";
+
 /// Most seshes one person can say maybe to at once: room to weigh a few options, too few
 /// to inflate every host's count.
 pub const MAX_MAYBES_PER_PERSON: usize = 3;
@@ -402,6 +406,13 @@ impl BoardState {
             .find(|s| s.host_id == user_id && s.is_live())
     }
 
+    /// Whether the sesh where `user_id` holds a seat overlaps `[start_at, end_at)`, so a sesh
+    /// they host at that time would book them in two places at once.
+    fn seat_overlaps(&self, user_id: UserId, start_at: Timestamp, end_at: Timestamp) -> bool {
+        self.seat_held_by(user_id)
+            .is_some_and(|(sesh, _seat)| sesh.overlaps(start_at, end_at))
+    }
+
     /// Returns the active sesh and seat currently held by `user_id`, if any.
     #[must_use]
     pub fn seat_held_by(&self, user_id: UserId) -> Option<(&Sesh, &Seat)> {
@@ -674,6 +685,9 @@ impl BoardState {
         }
 
         let goes_live = matches!(status, SeshStatus::Live { .. });
+        if !goes_live && self.seat_overlaps(host_id, start_at, input.end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
+        }
         let mutation = if goes_live {
             self.release_seat_of(host_id)
         } else {
@@ -840,6 +854,16 @@ impl BoardState {
         if self.live_sesh_hosted_by(user_id).is_some() {
             return Err(AppError::Conflict(String::from(
                 "you cannot join a sesh while your own sesh is live",
+            )));
+        }
+        let (start_at, end_at) = (sesh.start_at, sesh.end_at);
+        if self
+            .seshes
+            .values()
+            .any(|s| s.host_id == user_id && s.overlaps(start_at, end_at))
+        {
+            return Err(AppError::Conflict(String::from(
+                "you host a sesh at that time",
             )));
         }
 
@@ -1187,6 +1211,9 @@ impl BoardState {
                 "that end time overlaps another sesh you host",
             )));
         }
+        if self.seat_overlaps(host_id, start_at, end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
+        }
 
         let edited = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         let worth_telling =
@@ -1318,6 +1345,9 @@ impl BoardState {
             return Err(AppError::Conflict(String::from(
                 "that time overlaps another sesh you host",
             )));
+        }
+        if self.seat_overlaps(host_id, start_at, end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
         }
 
         let edited = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
