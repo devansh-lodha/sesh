@@ -32,6 +32,11 @@ pub enum JoinState<'a> {
         /// The sesh they are hosting.
         hosted: &'a Sesh,
     },
+    /// The viewer hosts a sesh whose time overlaps this one, so they cannot hold a seat here.
+    HostingThen {
+        /// The sesh they host at that time.
+        hosted: &'a Sesh,
+    },
 }
 
 /// Where the viewer stands on saying maybe to this sesh.
@@ -253,6 +258,11 @@ fn render_action(view: &DetailView<'_>) -> String {
         ),
         JoinState::HostingLive { hosted } => format!(
             r#"<p class="callout">You're hosting <a href="/sesh/{}/host">{}</a> right now. End it to join another sesh.</p>{calendar}"#,
+            hosted.id,
+            escape_html(hosted.description.as_str())
+        ),
+        JoinState::HostingThen { hosted } => format!(
+            r#"<p class="callout">You host <a href="/sesh/{}/host">{}</a> at that time, so you can't save a seat here.</p>{calendar}"#,
             hosted.id,
             escape_html(hosted.description.as_str())
         ),

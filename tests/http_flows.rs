@@ -2017,3 +2017,35 @@ async fn wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets(
         "the host badge stays a page of its own that fills the window, and the board is the window"
     );
 }
+
+#[tokio::test]
+async fn a_sesh_at_the_time_you_host_offers_no_seat_and_names_your_sesh() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let me = app.cookie("me@iitgn.ac.in", "Riya");
+    let other = app.cookie("other@iitgn.ac.in", "Kabir");
+    let mine_start = Timestamp::now().plus_mins(180);
+    let mine_body = format!(
+        "description=Origami+cranes&place=Library&start_mode=later&start_at={}&until=60&seats=2",
+        mine_start.format_ist_datetime_local()
+    );
+    let theirs_body = format!(
+        "description=Chess+openings&place=Library&start_mode=later&start_at={}&until=60&seats=2",
+        mine_start.plus_mins(30).format_ist_datetime_local()
+    );
+    let mine = app.post_sesh(&me, &mine_body).await;
+    let theirs = app.post_sesh(&other, &theirs_body).await;
+
+    // Act
+    let page = support::body_text(app.get(&format!("/sesh/{theirs}"), Some(&me)).await).await;
+
+    // Assert
+    assert!(
+        page.contains("at that time") && page.contains(&format!(r#"href="/sesh/{mine}/host""#)),
+        "the sesh page says the viewer hosts a sesh at that time and links to it"
+    );
+    assert!(
+        !page.contains(&format!(r#"action="/sesh/{theirs}/join""#)),
+        "there is no seat to save while the viewer hosts at that time"
+    );
+}

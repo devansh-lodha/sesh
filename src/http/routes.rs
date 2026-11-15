@@ -1257,6 +1257,12 @@ async fn get_sesh_detail(
                 JoinState::Removed
             } else if let Some(hosted) = board.live_sesh_hosted_by(user_id) {
                 JoinState::HostingLive { hosted }
+            } else if let Some(hosted) = board
+                .seshes_hosted_by(user_id)
+                .into_iter()
+                .find(|hosted| hosted.overlaps(sesh.start_at, sesh.end_at))
+            {
+                JoinState::HostingThen { hosted }
             } else if sesh.is_full() {
                 JoinState::Full
             } else if sesh.seats_free_now() == 0 {
@@ -1270,9 +1276,13 @@ async fn get_sesh_detail(
             let maybe = match (sesh.maybe_of(user_id, now), join) {
                 (Some(ends_at), _) => MaybeState::Said { ends_at },
                 (None, JoinState::Open { .. } | JoinState::OpensAtCheckIn) => MaybeState::Available,
-                (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
-                    MaybeState::NotOffered
-                }
+                (
+                    None,
+                    JoinState::Full
+                    | JoinState::Removed
+                    | JoinState::HostingLive { .. }
+                    | JoinState::HostingThen { .. },
+                ) => MaybeState::NotOffered,
             };
             Html(views::detail::render_detail_screen(&DetailView {
                 ctx: PageContext::new(now, version, &notices)

@@ -53,7 +53,7 @@ Before arriving, Can't make it frees a held or saved seat.
 
 A person holds at most one seat. Joining a different sesh moves the seat in one step, and the old seat is released only if the new join succeeds, so a failed join never costs the seat already held.
 
-Nobody is booked in two places at once. A person cannot save a seat in a sesh that overlaps one they host, and cannot post, extend, or move a sesh they host onto the time of the sesh they hold a seat in. Posting a sesh that starts now still gives up their seat, since from then on they are at their own sesh.
+Nobody is booked in two places at once. A person cannot save a seat in a sesh that overlaps one they host, and cannot post, extend, or move a sesh they host onto the time of the sesh they hold a seat in. Posting a sesh that starts now still gives up their seat, since from then on they are at their own sesh. A sesh at the time they host says so on its page, with a link to their own, instead of offering a seat.
 
 ## Maybe
 
