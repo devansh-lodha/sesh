@@ -21,10 +21,11 @@ Inputs carry labels and no example text, so the words people post are their own.
 - Nothing imitates a notification badge. The You button shows only the person's photo, with no dot: a dot reads as something waiting, and the activity at the top of the board already shows what they host or hold.
 - Never used: coloured side borders thicker than 1px, eyebrow labels above headings, section numbers, gradient text, or hard offset shadows.
 - Motion: short and quiet, with page cross-fades where the browser supports them. Reduced motion turns it off.
+- The mark: a white S on Sesh's green, its tail stopping a step short of a dot, the spot people walk to. The stroke is heavy enough, and the gap wide enough, to read at 16px. It is the favicon, the app icon, and the picture in a shared link's preview.
 
 ## Phone layout
 
-- The board is the home screen. A title row holds the Sesh mark, a feedback pill while the pilot runs, and your photo, which opens You. Below it come the one thing that needs you, then live seshes, upcoming seshes, and asks. Search appears when the board is busy.
+- The board is the home screen. A title row holds the Sesh mark, a feedback pill while the pilot runs, and your photo, which opens You. Below it come the one thing that needs you, then search with a Show menu beside it, then live seshes, upcoming seshes, and asks. Search and the menu appear once the board holds anything; an empty board offers only Post.
 - A floating glass Post button opens the Post sheet, with Host and Ask modes at the top.
 - Sesh detail, ask detail, check-in, and You open one level down with a back button.
 - Scrolling slides the large title away under the top strip, which shows the page name only once the title, or the board's whole title row, has passed beneath it.
@@ -38,7 +39,8 @@ Inputs carry labels and no example text, so the words people post are their own.
 A laptop adds width and a pointer, but Sesh still has only two places to go: the board and You. A sidebar would be furniture, so desktop keeps one window and uses the width for what people actually do there: compare seshes while reading one.
 
 - From 1024px wide, the board and the chosen sesh or ask sit side by side. Picking a row on the left opens its detail on the right without losing your place. The address updates, Back and Forward step through picks, and a reload or shared link rebuilds the window around the page.
-- One toolbar holds Sesh, search when the board is busy, Post, and your photo for You.
+- One toolbar holds Sesh, search with the Show menu once the board holds anything, Post, and your photo for You.
+- The edge between the list and the pane can be dragged to make the list wider or narrower, or moved with the arrow keys once it has focus. It shows only on hover or focus, a double click resets it, and the width is remembered on that device.
 - Post and You open as sheets over the board. A refused post stays in its sheet with everything typed, and joining or saying I'd join keeps the pane.
 - The host badge and the in-sesh timer fill the window. A laptop open on a library table makes a good badge.
 - Keyboard: N to post, / to search, Esc to close a sheet or the pane, with focus going back to the row it came from. None of them fire while typing. Every control shows a clear focus ring (plain list fields tint their label instead), and pointer hover gets quiet feedback.

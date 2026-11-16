@@ -3,38 +3,42 @@
 use crate::domain::Timestamp;
 use crate::views::assets;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, Theme, encode_query_value, escape_html, icon, render_page,
-    sentence_case,
+    Chrome, Live, Page, PageContext, TAGLINE, Theme, encode_query_value, escape_html, icon,
+    render_page, sentence_case,
 };
 
 /// Google's standard multicolour "G", used as Google's sign-in branding asks.
 const GOOGLE_MARK: &str = r##"<svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>"##;
 
-/// Which ways to sign in this server offers.
+/// Which ways to sign in this server offers, and where it is published.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SignInOptions {
+pub struct SignInOptions<'a> {
     /// Google sign-in is configured.
     pub google: bool,
     /// The development email form is on.
     pub development: bool,
+    /// The public address, for the icon in a shared link's preview.
+    pub public_url: &'a str,
 }
 
-impl SignInOptions {
+impl<'a> SignInOptions<'a> {
     /// Creates sign-in options.
     #[must_use]
-    pub const fn new(google: bool, development: bool) -> Self {
+    pub const fn new(google: bool, development: bool, public_url: &'a str) -> Self {
         Self {
             google,
             development,
+            public_url,
         }
     }
 }
 
-/// Renders the sign-in screen. `next` is where to go afterwards (already validated).
+/// Renders the sign-in screen. `next` is where to go afterwards (already validated). A shared
+/// link opened without signing in lands here, so this page carries the link preview.
 #[must_use]
 pub fn render_signin_screen(
-    options: SignInOptions,
+    options: SignInOptions<'_>,
     next: &str,
     error: Option<&str>,
     theme: Theme,
@@ -86,7 +90,7 @@ pub fn render_signin_screen(
         r#"<section class="signin">
 <img class="app-icon" src="/assets/icon.svg?v={version}" alt="" width="96" height="96">
 <h1 class="large-title">Sesh</h1>
-<p class="lead">See what people at IITGN are up to right now, and walk over to join.</p>
+<p class="lead">{TAGLINE}</p>
 {error_html}{google}{development}{unavailable}
 <p class="footnote centered">Only @iitgn.ac.in accounts. Your email is checked once and never stored.</p>
 </section>"#,
@@ -96,7 +100,8 @@ pub fn render_signin_screen(
     let ctx = PageContext::new(Timestamp::now(), 0, &[]).with_theme(theme);
     render_page(
         &Page::new("Sign in", Chrome::Hidden, Live::Off, ctx, &body)
-            .with_main_class("main-narrow main-center"),
+            .with_main_class("main-narrow main-center")
+            .with_link_preview(options.public_url),
     )
 }
 
@@ -104,20 +109,76 @@ pub fn render_signin_screen(
 /// already validated.
 #[must_use]
 pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
+    // One line per feature people miss when nobody tells them it exists. Kept short: this
+    // is a map of the app, and each screen explains the rest when it is used.
+    let row = |symbol: &str, title: &str, sub: &str| {
+        format!(
+            r#"<li class="row row-static"><span class="row-icon">{}</span><span class="row-text"><span class="row-title">{title}</span><span class="row-sub">{sub}</span></span></li>"#,
+            icon(symbol)
+        )
+    };
+    let join = [
+        row(
+            "walk",
+            "Live now? Tap On my way",
+            "Pick how soon you'll arrive. Your seat is held for 15 minutes, and you see where to go and who is hosting.",
+        ),
+        row(
+            "clock",
+            "Later on? Save me a seat",
+            "You're told when the host checks in, and then you have 15 minutes to get there.",
+        ),
+        row(
+            "person",
+            "Not sure yet? Tap Maybe",
+            "The host sees how many might come. A maybe holds no seat.",
+        ),
+        row(
+            "check",
+            "Show you came",
+            "When you arrive, type the 3-digit code beside your name on the host's phone. Then Sesh shows only a timer, so you can put the phone away.",
+        ),
+    ]
+    .concat();
+    let host = [
+        row(
+            "plus",
+            "Post what you're up to",
+            "Tap Post, write one line and where, now or up to 7 days ahead. You can host up to 3 seshes at once, so the board stays open to everyone.",
+        ),
+        row(
+            "search",
+            "Ask for what you want to learn",
+            "In Post, switch to Ask and write one line. Others tap I'd join, and anyone who knows it can tap Host this.",
+        ),
+    ]
+    .concat();
+    let track = [
+        row(
+            "calendar",
+            "Keep your seshes in Google Calendar",
+            "Turn it on in You, and every sesh you host or join shows up in a Sesh calendar with a reminder. Add to calendar on a sesh does it for just that one.",
+        ),
+        row(
+            "share",
+            "Share a sesh",
+            "Send it to your own groups. The link opens it right after sign-in.",
+        ),
+    ]
+    .concat();
     let body = format!(
         r#"<section class="welcome">
 <h1 class="large-title">How Sesh works</h1>
-<ul class="list">
-<li class="row row-static"><span class="row-icon">{post}</span><span class="row-text"><span class="row-title">Post what you're up to</span><span class="row-sub">Something you're doing or want to learn. Say where, the way you'd tell a friend.</span></span></li>
-<li class="row row-static"><span class="row-icon">{walk}</span><span class="row-text"><span class="row-title">People walk over</span><span class="row-sub">They tap how soon they'll arrive, and you see them coming.</span></span></li>
-<li class="row row-static"><span class="row-icon">{check}</span><span class="row-text"><span class="row-title">Meet, then put the phone away</span><span class="row-sub">Sesh shows only a timer until you're done.</span></span></li>
-</ul>
-<p class="footnote">Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one.</p>
+<p class="lead">People on campus post what they're doing or want to learn, and others walk over to join.</p>
+<h2 class="section-title">Join a sesh</h2>
+<ul class="list">{join}</ul>
+<h2 class="section-title">Host or ask</h2>
+<ul class="list">{host}</ul>
+<h2 class="section-title">Stay on track</h2>
+<ul class="list">{track}</ul>
+<p class="footnote">Names are shown only to people in the same sesh, and Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one. You can open this again from You.</p>
 <a class="button button-prominent button-large" href="{next}">Continue</a>
 </section>"#,
-        post = icon("plus"),
-        walk = icon("walk"),
-        check = icon("check"),
         next = escape_html(next)
     );
 
