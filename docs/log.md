@@ -21,21 +21,38 @@ What happened, newest last. Each entry says what changed, what is open, and what
 
 - Started execution: notes and agent setup first, then CI, the teammates' pull requests, the product changes, and the review fixes.
 - Replaced AGENTS.md, sesh_spec.md, and plan.md with CLAUDE.md, `.claude/rules/`, and the notes under `docs/`.
-- Opened everything as pull requests, merged in this order: #32 (CI), #22 (seat wording), #25 (maybe), #26 (seat stepper), #33 (review fixes), #34 (seat rules and wording), #35 (asks), #36 (Google Calendar), #38 (crate renamed to `sesh`), #39 (browser pass fixes), and #40 (desktop layout). #24 (README and USERS.md) and #37 (these notes) need only #32.
+- Opened everything as pull requests: #32 (CI), #22 (seat wording), #25 (maybe), #26 (seat stepper), #33 (review fixes), #34 (seat rules and wording), #35 (asks), #36 (Google Calendar), #38 (crate renamed to `sesh`), #39 (browser pass fixes), #40 (desktop layout), #24 (README and USERS.md), and #37 (these notes).
 - CI runs the latest stable Rust. Rust 1.100's clippy flagged one line in the existing tests, so #32 fixes it and every pull request above it starts green.
 - test-breaker broke seven of the new promises: S38, S63, S65, S66, S67, S69, and S70. The tests caught six. S67's test moved its clock by the same constant it checked, so cutting an ask's life to one day still passed; a new test pins the 7 days. S70 now says what the code does: once a sesh has started, its entry is never removed or marked Cancelled.
 - A browser pass at phone size, in light and dark, with three people posting, saving seats, saying maybe, asking, and hosting an ask, found four small interface slips, fixed in #39.
 - The two script fixes from #30 have no automated test, since the project has no JavaScript test runner. Both were checked in the browser by delaying and dropping responses: a refresh that arrives while someone types waits until they stop, and a dropped response to +15 min is never sent again.
 - The desktop window (#40) was checked at five sizes in both appearances with two people, from picking a sesh to the arrival code reaching the host's full-window badge. One slip, a banner covering a sheet's close button, was fixed before the pull request.
+- Merged all of it: #32, then #37, then #25 (which carried #22), then #40 (which carried #26, #33 to #36, #38, and #39), then #24. Every merge passed CI and deployed, and seshx.app runs the result.
+- Merging one pull request of a stack left every one above it stuck. GitHub dismissed each new approval with "The merge-base changed after approval", because a pull request's recorded base only refreshes when its branch is pushed. Re-pushing the branches onto the new main, with identical files, made approvals stick. Under these branch rules, a stack lands best by approving everything and then merging the top pull request.
+- CI's `check` job is now a required status check on main.
+- The feedback sheet now checks the shared secret, and calendar sync works with a real IITGN account.
+- Replied to and closed #19 (answered by calendar sync), #21 and #27 (maps stay out), and #31 (the code review summary). The repo has no open issues or pull requests, and main is its only branch.
+- From using the live app, three more changes, in #42. Calendar sync turned on from a phone showed as off on the same person's laptop, and turning it on there would have made a second Sesh calendar, since Google's narrow permission cannot look a calendar up by name. The calendar link now lives on the server under the account, which changes the rule on lasting data (decision 53). Nobody can be booked in two places at once (S75, decision 54). The dot on the You photo is gone, since it read as a notification.
+
+## 2026-11-16
+
+- Stress-tested #42 before the final presentation: a security and logic review of account-wide calendar sync and the one-place rule, an interface audit of every screen at five sizes in both appearances, and a browser pass of every fix as three people.
+- Security: nothing critical. Fixed in #42: the stored calendar token no longer carries the sign-in scopes that read a name, email, or photo (S68); a refused or empty post never calls Google (S79); a links file the server cannot read at start is never overwritten, and the file is private from its first byte; an old device cookie seen without a session waits for a signed-in visit (S77); a failed sync tells only the person whose current link failed.
+- Logic: another host could still book someone twice by moving or stretching an upcoming sesh onto the time of a sesh one of its seat holders hosts. That seat is now freed and its holder told why (S78). The one-place rule covers upcoming seshes only, and maybe follows it (S75). The random-actions test now reschedules and says maybe, checks the rule, and holds each person to three seshes; it fails with either fix removed.
+- Interface: on phones the top strip frosted the large title as soon as a page moved, which looked like a blur over the top of the app. The page name now appears only once the title, or the board's whole title row, has passed under the strip. Also fixed: a live update no longer pushes the list down under the reader, the board and the sesh page count seats the same way, the check-in prompt comes first, days read "today" mid-sentence, the missing page follows the chosen appearance, and smaller fit, contrast, and touch-size slips at 320 and 375.
+- CI then caught a race the local runs had missed: a sync started by a page load could read the calendar after a post's own sync wrote to it, and mark the new sesh Cancelled. Syncs now take turns and plan when their turn comes (S80, in #42). A test pauses the stand-in Google's listing so the race happens every time; it failed three runs of three before the fix.
+- Known limits, left for after the presentation:
+  - Turning sync off can be undone by a second device that still carries an old `sesh_gcal` cookie from before #42, since the account then has no link and the cookie moves to it. Only people who turned sync on from two devices before the deploy can hit this.
+  - A turn-off the server cannot save comes back after a restart, and the person is not told.
+  - Reconnecting after deleting the Sesh calendar in Google reuses the deleted calendar, fails at once, and revokes the new grant.
+  - Two devices connecting at the same moment make two Sesh calendars.
+  - A calendar link has no expiry beyond turning sync off or ending all activity.
+- The learning and technology reference was compiled section by section, which left gaps flagged at the end of each section and repeated end notes. It is now one consistent document in #43, under `docs/reference/`.
 
 ## Open threads
 
-- Approvals: each pull request needs one approval from someone other than its last pusher. Merge bottom-up in the order above.
-- CI: once #32 merges, mark the `check` job as a required status check on main.
-- Feedback secret: set `SESH_FEEDBACK_SECRET` on the server first, then add the same value as the `SECRET` script property and redeploy the Apps Script. The script refuses notes only once `SECRET` is set.
-- Google Cloud: enable the Google Calendar API on the sign-in project before #36 deploys. It reuses the sign-in redirect address, so the OAuth client needs no change. Then try calendar sync with a real IITGN account, since a Workspace admin setting could block it.
-- Replies: post the replies on #21 and #27 and close them. Reply on #19 and close it once calendar sync is live. Summarize the fixes on #31 once #33 merges.
-- Monday 16 Nov: four more user sessions logged in USERS.md, and a timed feature request from outside the team, handled with the new-feature skill.
-- Branches: delete merged and stale branches once the stack is in (feat/sesh-updates, fix/code-review-issues, fix/ui-layout, class20-test-breaker, class20-claude-md, feat/hosted-history, feat/campus-map).
-- Reference: a compiled reference on learning and technology will go under `docs/reference/` once it is generated, and [reasoning/theory.md](reasoning/theory.md) will then be refined from it.
+- #42: approve and merge. After the deploy, open Sesh once on the device that turned calendar sync on, so its link moves to the account, then check that a second device shows sync on.
+- #43: approve and merge the reference, then refine [reasoning/theory.md](reasoning/theory.md) from it.
+- 16 Nov: log the sessions with people outside the team in USERS.md before the CS 437 acceptance run and presentation. The run includes a timed feature request from outside the team, handled with the new-feature skill.
+- After the presentation: the calendar sync limits listed on 16 Nov.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
