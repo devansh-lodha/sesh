@@ -49,7 +49,7 @@ Everyone after Prof. Neeldhara signed in with their own IITGN Google account.
 
 ## 4. Arjun B Dikshit
 
-- Device and sign-in: his Nothing Phone (Android) in Chrome, about 4:00 PM, signed in with his IITGN account.
+- Device and sign-in: his Nothing Phone (Android) in Chrome, after asks and calendar sync went live that evening, signed in with his IITGN account.
 - What he did: joined an upcoming sesh with Save me a seat. Then he scrolled down, found an ask under Asked for, and tapped I'd join on it. He finished both without help, but only found the ask by scrolling past everything else.
 - Hesitations and questions:
   - On the How Sesh works screen at the start: "This tells me how to join, but not much else. Is that all the app does?" He found it too short to show what Sesh can do.

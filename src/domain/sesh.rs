@@ -31,8 +31,9 @@ pub const CODE_GRACE_SECS: u64 = 10;
 
 /// Wrong code entries allowed per person in a sesh before only the host can confirm.
 ///
-/// Five tries against 900 possible codes keeps a guesser's odds under 1%, and leaving and
-/// rejoining never brings fresh tries.
+/// Five tries against 900 possible codes keep a guesser's odds near 1%: at most 1 in 90, if
+/// every try lands in a [`CODE_GRACE_SECS`] window when the previous code also works. Leaving
+/// and rejoining never brings fresh tries.
 pub const MAX_WRONG_CODES: u8 = 5;
 
 /// How long a maybe counts (30 minutes).
