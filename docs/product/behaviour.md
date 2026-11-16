@@ -134,7 +134,7 @@ The board is the home screen. From the top:
 3. Upcoming seshes, by start time.
 4. Asks, newest first.
 
-Each sesh row shows its line, where, the time, and the room left. Search is always at the top and matches words in the lines of seshes and asks. Below it, five choices narrow the board by time: All (the default), Live, Today (live seshes and those starting later today), Later this week, and Asked for, which shows only asks. Each choice shows how many it holds, and a choice and a search work together. There are no topic categories, and nothing is ranked by person or predicted interest.
+Each sesh row shows its line, where, the time, and the room left. Search is always at the top and matches words in the lines of seshes and asks. Beside it, a Show menu narrows the board by time: All (the default), Live, Today (live seshes and those starting later today), Later this week, and Asked for, which shows only asks. Each choice shows how many it holds, the button names the current one, and a choice and a search work together. On a wide screen, the edge between the list and the pane can be dragged to make the list wider or narrower, the arrow keys do the same, a double click resets it, and the width is remembered on that device. There are no topic categories, and nothing is ranked by person or predicted interest.
 
 - Share opens the phone's share sheet, or copies a short text and link on a computer, so people can pass a sesh into their own groups. A shared link opens that sesh right after sign-in.
 - While the host's badge is on screen, the phone is asked to keep the display on, so it can sit on the table.

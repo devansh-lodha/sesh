@@ -140,7 +140,12 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     // before they scroll. The toolbar carries its own copy of search and Post: on phones
     // search sits below the activity and Post floats at the bottom, an order one element
     // cannot follow.
-    let toolbar_search = render_search(view.query, view.filter, "search toolbar-search");
+    let (upcoming_today, upcoming_later) = split_upcoming(view.upcoming, now);
+    let menu = render_filter_menu(view, &upcoming_today, &upcoming_later);
+    let toolbar_search = format!(
+        r#"<div class="search-row toolbar-search-row">{}{menu}</div>"#,
+        render_search(view.query, view.filter, "search toolbar-search")
+    );
     let mut html = format!(
         r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{toolbar_search}<a class="button button-prominent toolbar-post" href="/post">{plus}Post</a>{you_button}</div><div class="board-list">"#,
         plus = icon("plus")
@@ -150,22 +155,13 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str(&activity);
     }
 
-    html.push_str(&render_search(view.query, view.filter, "search"));
+    let _ = write!(
+        html,
+        r#"<div class="search-row">{}{menu}</div>"#,
+        render_search(view.query, view.filter, "search")
+    );
 
-    let today = now.format_ist_date();
-    let mut upcoming_today: Vec<&Sesh> = Vec::new();
-    let mut upcoming_later: Vec<&Sesh> = Vec::new();
-    for &sesh in view.upcoming {
-        if sesh.start_at.format_ist_date() == today {
-            upcoming_today.push(sesh);
-        } else {
-            upcoming_later.push(sesh);
-        }
-    }
     let shown = Shown::pick(view, &upcoming_today, &upcoming_later);
-    if total > 0 {
-        render_filters(&mut html, view, &upcoming_today, &upcoming_later);
-    }
     if total > 0 && shown.is_empty() {
         let _ = write!(
             html,
@@ -236,6 +232,21 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     ))
 }
 
+/// Splits upcoming seshes into those starting later today (IST) and those after today.
+fn split_upcoming<'a>(upcoming: &[&'a Sesh], now: Timestamp) -> (Vec<&'a Sesh>, Vec<&'a Sesh>) {
+    let today = now.format_ist_date();
+    let mut later_today: Vec<&'a Sesh> = Vec::new();
+    let mut after_today: Vec<&'a Sesh> = Vec::new();
+    for &sesh in upcoming {
+        if sesh.start_at.format_ist_date() == today {
+            later_today.push(sesh);
+        } else {
+            after_today.push(sesh);
+        }
+    }
+    (later_today, after_today)
+}
+
 /// What the chosen filter leaves on the board.
 struct Shown<'a> {
     live: &'a [&'a Sesh],
@@ -270,15 +281,16 @@ impl<'a> Shown<'a> {
     }
 }
 
-/// The row of choices under search, each with how many it holds. Plain links to the board,
-/// so they work without scripts and the address says which one is open.
-fn render_filters(
-    html: &mut String,
+/// The Show menu beside search: a button naming the current choice, opening a list of every
+/// choice with how many it holds. It is a `details` element of plain links, so it opens and
+/// works without scripts, and the address says which choice is open.
+fn render_filter_menu(
     view: &BoardView<'_>,
     upcoming_today: &[&Sesh],
     upcoming_later: &[&Sesh],
-) {
-    html.push_str(r#"<nav class="board-filters" aria-label="Show">"#);
+) -> String {
+    let mut options = String::new();
+    let mut current_count = 0;
     for filter in BoardFilter::ALL {
         let count = match filter {
             BoardFilter::All => view
@@ -292,18 +304,29 @@ fn render_filters(
             BoardFilter::Asks => view.asks.len(),
         };
         let current = if filter == view.filter {
+            current_count = count;
             r#" aria-current="page""#
         } else {
             ""
         };
         let _ = write!(
-            html,
-            r#"<a class="filter-chip" href="{href}"{current}>{label} <span class="filter-count">{count}</span></a>"#,
+            options,
+            r#"<a class="filter-option" href="{href}"{current}><span class="filter-check">{check}</span>{label} <span class="filter-count">{count}</span></a>"#,
             href = escape_html(&filter.href(view.query)),
             label = filter.label(),
+            check = icon("check"),
         );
     }
-    html.push_str("</nav>");
+    let narrowed = if view.filter == BoardFilter::All {
+        ""
+    } else {
+        " filter-button-on"
+    };
+    format!(
+        r#"<details class="filter-menu"><summary class="filter-button{narrowed}" aria-label="Show: {label}"><span class="filter-button-label">{label}</span><span class="filter-count">{current_count}</span><span class="filter-chevron">{chevron}</span></summary><div class="filter-list">{options}</div></details>"#,
+        label = view.filter.label(),
+        chevron = icon("chevron-right"),
+    )
 }
 
 /// The search form, as a GET to the board so it works without scripts. It carries the
@@ -328,7 +351,7 @@ fn render_pane(html: &mut String) {
     let close = icon("xmark");
     let _ = write!(
         html,
-        r#"<section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
+        r#"<div class="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div><section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
         empty = icon("now")
     );
 }

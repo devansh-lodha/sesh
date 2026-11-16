@@ -2162,4 +2162,32 @@ async fn board_filters_show_live_today_later_and_asks() {
         live.contains(r#"<input type="hidden" name="show" value="live">"#),
         "searching keeps the chosen view"
     );
+    assert!(
+        all.contains(r#"<details class="filter-menu">"#) && !all.contains("board-filters"),
+        "the choices sit in a menu beside search, not a row that runs off the screen"
+    );
+    assert!(
+        live.contains(r#"aria-label="Show: Live""#),
+        "the menu button names the current choice"
+    );
+}
+
+#[tokio::test]
+async fn the_list_beside_the_pane_has_a_resize_handle() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        board.contains(r#"class="split-handle" role="separator" aria-orientation="vertical""#),
+        "the edge between the list and the pane is a separator that can be dragged"
+    );
+    assert!(
+        board.contains(r#"aria-label="Resize the list""#) && board.contains(r#"tabindex="0""#),
+        "the edge is named and can be reached with the keyboard, so the arrow keys work too"
+    );
 }

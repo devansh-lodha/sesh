@@ -35,6 +35,7 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 | `sesh_pic` | The address of the person's Google photo, signed | 7 days | Cleared at sign-out; the photo is shown only to its owner |
 | `sesh_welcomed` | That How Sesh works was seen | 1 year | |
 | `sesh_theme` | Light or Dark | 1 year | Absent means a first visit, which starts dark |
+| `sesh_list_width` | How wide the list is beside the pane on a wide screen, in pixels | 1 year | Set only when someone resizes it; a double click on the edge clears it |
 | `sesh_gcal` | Only on a device that turned sync on before 15 Nov 2026: the calendar link from when it was kept per device, signed and tied to the person | Read once on the next visit, moved to the account, and cleared | HttpOnly; useless without the server's Google client secret |
 | `sesh_gcal_sync` | When this device last synced the calendar | 2 minutes | Keeps page loads from syncing more than once every two minutes |
 

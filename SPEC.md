@@ -99,7 +99,8 @@ One checkable promise per row. A statement is done when every test named beside 
 | S79 | A calendar sync follows only an action that changed the board, or a page load at most every two minutes per device, so refused actions never call Google. | calendar_sync::a_post_that_changes_nothing_starts_no_sync |
 | S80 | Calendar syncs for one person run one at a time, each planned from the board as it is when it starts, so a sync from an earlier page load never cancels or removes an entry that a later action added. | calendar_sync::a_sync_planned_before_a_post_never_cancels_the_new_entry, calendar_sync::sync_follows_the_account_to_every_device |
 | S84 | Search is always on the board, however few seshes and asks it holds. | http_flows::search_is_always_on_the_board |
-| S85 | The board can show All, Live, Today, Later this week, or Asked for, with All by default. Each choice shows how many it holds, Today means live seshes and those starting later today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
+| S85 | A Show menu beside search offers All, Live, Today, Later this week, and Asked for, with All by default. Each choice shows how many it holds, the button names the current one, Today means live seshes and those starting later today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
+| S86 | On a wide screen the list beside the pane can be resized by dragging the edge between them or with the arrow keys, a double click resets it, and the width is remembered on that device. | http_flows::the_list_beside_the_pane_has_a_resize_handle |
 
 ## Measured by hand, not yet a statement
 

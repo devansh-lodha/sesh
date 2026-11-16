@@ -1091,17 +1091,125 @@
   }
 
   // Wires up elements that need per-page setup; safe to run again after each swap.
-  // On a narrow phone the row of board filters scrolls sideways, so bring the chosen one
-  // into view instead of leaving it past the edge.
-  function showChosenFilter() {
-    var row = document.querySelector(".board-filters");
-    var chosen = row && row.querySelector("[aria-current]");
-    if (!chosen || row.scrollWidth <= row.clientWidth) return;
-    row.scrollLeft = Math.max(0, chosen.offsetLeft - row.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2);
+  // The Show menu is a details element: it opens on its own. Picking a choice, tapping
+  // anywhere else, or Esc closes it.
+  function closeFilterMenus(except) {
+    var open = document.querySelectorAll(".filter-menu[open]");
+    for (var i = 0; i < open.length; i++) {
+      if (open[i] !== except) open[i].removeAttribute("open");
+    }
   }
 
+  document.addEventListener("click", function (ev) {
+    var target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    var menu = target.closest(".filter-menu");
+    if (target.closest(".filter-option")) closeFilterMenus(null);
+    else closeFilterMenus(menu);
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    var open = document.querySelector(".filter-menu[open]");
+    if (!open) return;
+    open.removeAttribute("open");
+    var button = open.querySelector("summary");
+    if (button) button.focus();
+  });
+
+  // The list beside the pane on a wide screen can be made wider or narrower by dragging the
+  // edge, or with the arrow keys once it has focus. The width is kept in a cookie on this
+  // device, and a double click on the edge forgets it.
+  var LIST_COOKIE = "sesh_list_width";
+  var LIST_MIN = 288;
+  var LIST_STEP = 24;
+
+  function listMax(main) {
+    return Math.max(LIST_MIN, Math.round(main.getBoundingClientRect().width * 0.6));
+  }
+
+  function savedListWidth() {
+    var match = document.cookie.match(/(?:^|; )sesh_list_width=(\d+)/);
+    return match ? parseInt(match[1], 10) : 0;
+  }
+
+  function setListWidth(main, width, save) {
+    var handle = main.querySelector(".split-handle");
+    if (!width) {
+      main.style.removeProperty("--list-width");
+      if (handle) handle.removeAttribute("aria-valuenow");
+      if (save) document.cookie = LIST_COOKIE + "=; Path=/; Max-Age=0; SameSite=Lax";
+      return;
+    }
+    var clamped = Math.round(Math.min(listMax(main), Math.max(LIST_MIN, width)));
+    main.style.setProperty("--list-width", clamped + "px");
+    if (handle) {
+      handle.setAttribute("aria-valuemin", String(LIST_MIN));
+      handle.setAttribute("aria-valuemax", String(listMax(main)));
+      handle.setAttribute("aria-valuenow", String(clamped));
+    }
+    if (save) document.cookie = LIST_COOKIE + "=" + clamped + "; Path=/; Max-Age=31536000; SameSite=Lax";
+  }
+
+  function currentListWidth(main) {
+    var list = main.querySelector(".board-list");
+    return list ? list.getBoundingClientRect().width : LIST_MIN;
+  }
+
+  function applyListWidth() {
+    var main = document.querySelector(".chrome-home .main");
+    var width = savedListWidth();
+    if (main && width) setListWidth(main, width, false);
+  }
+
+  document.addEventListener("pointerdown", function (ev) {
+    var handle = ev.target instanceof Element ? ev.target.closest(".split-handle") : null;
+    if (!handle || ev.button !== 0) return;
+    var main = handle.closest(".main");
+    if (!main) return;
+    ev.preventDefault();
+    var left = main.getBoundingClientRect().left;
+    handle.setAttribute("data-dragging", "");
+    main.setAttribute("data-resizing", "");
+    if (handle.setPointerCapture) handle.setPointerCapture(ev.pointerId);
+    var move = function (moveEv) {
+      setListWidth(main, moveEv.clientX - left, false);
+    };
+    var stop = function () {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      handle.removeAttribute("data-dragging");
+      main.removeAttribute("data-resizing");
+      setListWidth(main, currentListWidth(main), true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+  });
+
+  document.addEventListener("dblclick", function (ev) {
+    var handle = ev.target instanceof Element ? ev.target.closest(".split-handle") : null;
+    var main = handle && handle.closest(".main");
+    if (main) setListWidth(main, 0, true);
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    var handle = ev.target instanceof Element ? ev.target.closest(".split-handle") : null;
+    var main = handle && handle.closest(".main");
+    if (!main) return;
+    var width = currentListWidth(main);
+    if (ev.key === "ArrowLeft") width -= LIST_STEP;
+    else if (ev.key === "ArrowRight") width += LIST_STEP;
+    else if (ev.key === "Home") width = LIST_MIN;
+    else if (ev.key === "End") width = listMax(main);
+    else return;
+    ev.preventDefault();
+    setListWidth(main, width, true);
+  });
+
   function enhance() {
-    showChosenFilter();
+    applyListWidth();
     // Stepper buttons need this script, so they stay hidden without it; typing still works.
     var steppers = document.querySelectorAll("[data-stepper]");
     for (var st = 0; st < steppers.length; st++) {
