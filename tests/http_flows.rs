@@ -1230,7 +1230,7 @@ async fn changing_display_name_updates_the_you_tab_and_hosted_seshes() {
         "changing display name redirects back to You"
     );
     assert!(
-        you_html.contains("Signed in as Newname"),
+        you_html.contains(r#"<h1 class="large-title">Newname</h1>"#),
         "the You page reflects the updated display name"
     );
     assert_eq!(
@@ -2137,5 +2137,29 @@ async fn a_fourth_sesh_says_the_limit_and_how_to_make_room() {
     assert!(
         page.contains("One more"),
         "everything typed is kept on the form"
+    );
+}
+
+#[tokio::test]
+async fn you_page_is_titled_with_the_name_and_shows_no_email() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("arjun.d@iitgn.ac.in", "Arjun");
+
+    // Act
+    let html = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    assert!(
+        html.contains(r#"<h1 class="large-title">Arjun</h1>"#),
+        "the You page is titled with the person's name"
+    );
+    assert!(
+        html.contains("Signed in with your IITGN Google account"),
+        "the You page says which kind of account is signed in"
+    );
+    assert!(
+        !html.contains("arjun.d@iitgn.ac.in") && !html.contains("@iitgn.ac.in</"),
+        "the email address is never shown"
     );
 }

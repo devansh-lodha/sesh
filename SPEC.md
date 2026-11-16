@@ -100,6 +100,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S80 | Calendar syncs for one person run one at a time, each planned from the board as it is when it starts, so a sync from an earlier page load never cancels or removes an entry that a later action added. | calendar_sync::a_sync_planned_before_a_post_never_cancels_the_new_entry, calendar_sync::sync_follows_the_account_to_every_device |
 | S81 | How Sesh works explains the main features in a few lines: joining, Save me a seat, Maybe, the arrival code, hosting up to 3 seshes, asking for a sesh, and Google Calendar. It opens again from You. | http_flows::how_sesh_works_explains_the_main_features_and_opens_again_from_you |
 | S82 | Posting while you already have 3 seshes on the board says that is the limit and how to make room, and keeps everything typed. | http_flows::a_fourth_sesh_says_the_limit_and_how_to_make_room |
+| S83 | The You page is titled with the person's display name and says they are signed in with their IITGN Google account, without showing the email. | http_flows::you_page_is_titled_with_the_name_and_shows_no_email, http_flows::changing_display_name_updates_the_you_tab_and_hosted_seshes |
 
 ## Measured by hand, not yet a statement
 
