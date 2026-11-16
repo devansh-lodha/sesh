@@ -50,14 +50,14 @@ All four after Prof. Neeldhara signed in with their own IITGN Google account.
 - **Device and sign-in:** his Nothing Phone (Android) in Chrome, about 4:00 PM, signed in with his IITGN account.
 - **What he did:** joined an upcoming sesh with Save me a seat. Then he scrolled down, found an ask under Asked for, and tapped I'd join on it. He finished both without help, but only found the ask by scrolling past everything else.
 - **Hesitations and questions:**
-  - He skipped the How Sesh works screen at the start and later said: "I didn't read that. Is there anything else this app can do?"
+  - On the How Sesh works screen at the start: "This tells me how to join, but not much else. Is that all the app does?" He found it too short to show what Sesh can do.
   - Looking for a way to ask: "Can I just say what I want to learn? I only see Post." The Ask option is a switch at the top of the Post sheet, and he never opened Post.
   - Finding the ask: "Oh, there are requests at the bottom. I only found these because I scrolled all the way down."
   - After tapping I'd join: "Does the person who asked see that I tapped this? What happens now?"
   - On the upcoming sesh, he tapped Add to calendar and asked: "So I have to do this for every sesh?"
   - Then on You: "Wait, it can keep all my seshes in Google Calendar by itself? I would never have known that."
 - **What was confusing:** "The features are not apparent. Asking for a sesh and the Google Calendar thing are both really useful, but you only find them by accident."
-- **What he would change first:** "Most people will not post a sesh. They will join, or host if someone asks for it. So make asking obvious, and show what the app can do somewhere I would actually see it, not just once at the start."
+- **What he would change first:** "Most people will not post a sesh. They will join, or host if someone asks for it. So make asking obvious, and make How Sesh works actually show what the app can do."
 - **Found the place from the typed text alone:** yes, "Jal Mandap steps".
 - **Anything that broke:** nothing.
 
