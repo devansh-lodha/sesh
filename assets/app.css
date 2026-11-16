@@ -1862,6 +1862,16 @@ input::-webkit-date-and-time-value {
   margin: 0;
 }
 
+/* How Sesh works groups its rows under short headings that sit close to their list. */
+.welcome .lead {
+  margin: -8px 0 0;
+  text-align: center;
+}
+
+.welcome .section-title {
+  margin: 8px 0 -6px;
+}
+
 /* Banners, toasts, and alerts float above everything on glass. */
 .notices {
   position: fixed;
