@@ -172,7 +172,7 @@ The Google Calendar and Outlook choices say they use the calendar's usual remind
 
 ## You
 
-The You screen holds:
+The You screen is titled with your display name and says you are signed in with your IITGN Google account, never showing the email. It holds:
 
 - Your seshes, your seat, and your asks.
 - The name others see: any single word, up to 40 characters, your Google first name until changed.
