@@ -171,8 +171,7 @@ pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
 <ul class="list">{host}</ul>
 <h2 class="section-title">Stay on track</h2>
 <ul class="list">{track}</ul>
-<p class="footnote">Names are shown only to people in the same sesh. You can open this again any time from You.</p>
-<p class="footnote">Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one.</p>
+<p class="footnote">Names are shown only to people in the same sesh, and Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one. You can open this again from You.</p>
 <a class="button button-prominent button-large" href="{next}">Continue</a>
 </section>"#,
         next = escape_html(next)
