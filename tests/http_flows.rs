@@ -2062,3 +2062,80 @@ async fn a_sesh_at_the_time_you_host_offers_no_seat_and_names_your_sesh() {
         "there is no seat to save while the viewer hosts at that time"
     );
 }
+
+#[tokio::test]
+async fn how_sesh_works_explains_the_main_features_and_opens_again_from_you() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+
+    // Act
+    let guide = support::body_text(app.get("/welcome?next=/", Some(&user)).await).await;
+    let you = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    for feature in [
+        "On my way",
+        "Save me a seat",
+        "Maybe",
+        "3-digit code",
+        "up to 3 seshes",
+        "Ask",
+        "Host this",
+        "Google Calendar",
+    ] {
+        assert!(
+            guide.contains(feature),
+            "How Sesh works mentions {feature}, so a new person learns it exists"
+        );
+    }
+    assert!(
+        you.contains(r#"href="/welcome?next=/you""#),
+        "How Sesh works can be opened again from You"
+    );
+}
+
+#[tokio::test]
+async fn a_fourth_sesh_says_the_limit_and_how_to_make_room() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let now = Timestamp::now();
+    let later = |hours: u64| {
+        format!(
+            "place=Library&start_mode=later&start_at={}&until=60&seats=3",
+            now.plus_mins(hours.saturating_mul(120))
+                .format_ist_datetime_local()
+        )
+    };
+    for hours in 1..=3 {
+        let _posted = app
+            .post_sesh(&host, &format!("description=Sesh+{hours}&{}", later(hours)))
+            .await;
+    }
+
+    // Act
+    let fourth = app
+        .post(
+            "/post",
+            Some(&host),
+            &format!("description=One+more&{}", later(4)),
+        )
+        .await;
+    let status = fourth.status();
+    let page = support::body_text(fourth).await;
+
+    // Assert
+    assert!(
+        status.is_client_error(),
+        "a fourth sesh on the board is refused"
+    );
+    assert!(
+        page.contains("already have 3 seshes") && page.contains("end or cancel one"),
+        "the refusal says the limit and how to make room"
+    );
+    assert!(
+        page.contains("One more"),
+        "everything typed is kept on the form"
+    );
+}

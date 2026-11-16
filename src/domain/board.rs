@@ -726,7 +726,7 @@ impl BoardState {
         let hosted = self.seshes.values().filter(|s| s.host_id == host_id);
         if hosted.count() >= MAX_SESHES_PER_HOST {
             return Err(AppError::Conflict(format!(
-                "you can have up to {MAX_SESHES_PER_HOST} seshes on the board at once"
+                "you already have {MAX_SESHES_PER_HOST} seshes on the board, which is the most one person can host at once, so end or cancel one before posting another"
             )));
         }
         if self

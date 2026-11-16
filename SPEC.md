@@ -98,6 +98,8 @@ One checkable promise per row. A statement is done when every test named beside 
 | S78 | When a host moves or stretches an upcoming sesh onto the time of a sesh one of its seat holders hosts, that seat is freed and its holder is told why; the host's change always stands. | domain_lifecycle::another_hosts_new_time_frees_a_seat_that_clashes_with_your_own_sesh, invariants::random_actions_never_break_the_boards_promises |
 | S79 | A calendar sync follows only an action that changed the board, or a page load at most every two minutes per device, so refused actions never call Google. | calendar_sync::a_post_that_changes_nothing_starts_no_sync |
 | S80 | Calendar syncs for one person run one at a time, each planned from the board as it is when it starts, so a sync from an earlier page load never cancels or removes an entry that a later action added. | calendar_sync::a_sync_planned_before_a_post_never_cancels_the_new_entry, calendar_sync::sync_follows_the_account_to_every_device |
+| S81 | How Sesh works explains the main features in a few lines: joining, Save me a seat, Maybe, the arrival code, hosting up to 3 seshes, asking for a sesh, and Google Calendar. It opens again from You. | http_flows::how_sesh_works_explains_the_main_features_and_opens_again_from_you |
+| S82 | Posting while you already have 3 seshes on the board says that is the limit and how to make room, and keeps everything typed. | http_flows::a_fourth_sesh_says_the_limit_and_how_to_make_room |
 
 ## Measured by hand, not yet a statement
 
