@@ -1230,7 +1230,7 @@ async fn changing_display_name_updates_the_you_tab_and_hosted_seshes() {
         "changing display name redirects back to You"
     );
     assert!(
-        you_html.contains("Signed in as Newname"),
+        you_html.contains(r#"<h1 class="large-title">Newname</h1>"#),
         "the You page reflects the updated display name"
     );
     assert_eq!(
@@ -2060,5 +2060,235 @@ async fn a_sesh_at_the_time_you_host_offers_no_seat_and_names_your_sesh() {
     assert!(
         !page.contains(&format!(r#"action="/sesh/{theirs}/join""#)),
         "there is no seat to save while the viewer hosts at that time"
+    );
+}
+
+#[tokio::test]
+async fn how_sesh_works_explains_the_main_features_and_opens_again_from_you() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("asha@iitgn.ac.in", "Asha");
+
+    // Act
+    let guide = support::body_text(app.get("/welcome?next=/", Some(&user)).await).await;
+    let you = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    for feature in [
+        "On my way",
+        "Save me a seat",
+        "Maybe",
+        "3-digit code",
+        "up to 3 seshes",
+        "Ask",
+        "Host this",
+        "Google Calendar",
+    ] {
+        assert!(
+            guide.contains(feature),
+            "How Sesh works mentions {feature}, so a new person learns it exists"
+        );
+    }
+    assert!(
+        you.contains(r#"href="/welcome?next=/you""#),
+        "How Sesh works can be opened again from You"
+    );
+}
+
+#[tokio::test]
+async fn a_fourth_sesh_says_the_limit_and_how_to_make_room() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let now = Timestamp::now();
+    let later = |hours: u64| {
+        format!(
+            "place=Library&start_mode=later&start_at={}&until=60&seats=3",
+            now.plus_mins(hours.saturating_mul(120))
+                .format_ist_datetime_local()
+        )
+    };
+    for hours in 1..=3 {
+        let _posted = app
+            .post_sesh(&host, &format!("description=Sesh+{hours}&{}", later(hours)))
+            .await;
+    }
+
+    // Act
+    let fourth = app
+        .post(
+            "/post",
+            Some(&host),
+            &format!("description=One+more&{}", later(4)),
+        )
+        .await;
+    let status = fourth.status();
+    let page = support::body_text(fourth).await;
+
+    // Assert
+    assert!(
+        status.is_client_error(),
+        "a fourth sesh on the board is refused"
+    );
+    assert!(
+        page.contains("already have 3 seshes") && page.contains("end or cancel one"),
+        "the refusal says the limit and how to make room"
+    );
+    assert!(
+        page.contains("One more"),
+        "everything typed is kept on the form"
+    );
+}
+
+#[tokio::test]
+async fn you_page_is_titled_with_the_name_and_shows_no_email() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let user = app.cookie("arjun.d@iitgn.ac.in", "Arjun");
+
+    // Act
+    let html = support::body_text(app.get("/you", Some(&user)).await).await;
+
+    // Assert
+    assert!(
+        html.contains(r#"<h1 class="large-title">Arjun</h1>"#),
+        "the You page is titled with the person's name"
+    );
+    assert!(
+        html.contains("Signed in with your IITGN Google account"),
+        "the You page says which kind of account is signed in"
+    );
+    assert!(
+        !html.contains("arjun.d@iitgn.ac.in") && !html.contains("@iitgn.ac.in</"),
+        "the email address is never shown"
+    );
+}
+
+#[tokio::test]
+async fn search_appears_once_the_board_holds_anything() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+
+    // Act
+    let empty = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let _posted = app.post_live_sesh(&host, "Origami", 3).await;
+    let one = support::body_text(app.get("/", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        !empty.contains(r#"role="search""#) && !empty.contains("filter-menu"),
+        "an empty board offers only Post, with nothing to search or narrow"
+    );
+    assert!(
+        one.contains(r#"role="search""#),
+        "search is there with a single sesh on the board"
+    );
+}
+
+#[tokio::test]
+async fn board_filters_show_live_today_later_and_asks() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+    let live_host = app.cookie("live@iitgn.ac.in", "Kabir");
+    let later_host = app.cookie("later@iitgn.ac.in", "Tara");
+    let asker = app.cookie("asker@iitgn.ac.in", "Neel");
+    let _live = app.post_live_sesh(&live_host, "Live+jam", 3).await;
+    let in_two_days = Timestamp::now().plus_mins(48 * 60);
+    let _later = app
+        .post_sesh(
+            &later_host,
+            &format!(
+                "description=Weekend+chess&place=Library&start_mode=later&start_at={}&until=60&seats=3",
+                in_two_days.format_ist_datetime_local()
+            ),
+        )
+        .await;
+    drop(app.post("/asks", Some(&asker), "text=Learn+guitar").await);
+    let page = |path: &'static str| {
+        let app = &app;
+        let viewer = &viewer;
+        async move { support::body_text(app.get(path, Some(viewer)).await).await }
+    };
+
+    // Act
+    let all = page("/").await;
+    let live = page("/?show=live").await;
+    let today = page("/?show=today").await;
+    let later = page("/?show=later").await;
+    let asks = page("/?show=asks").await;
+    let searched = page("/?show=later&q=jam").await;
+
+    // Assert
+    let shows = |html: &str| {
+        [
+            html.contains("Live jam"),
+            html.contains("Weekend chess"),
+            html.contains("Learn guitar"),
+        ]
+    };
+    assert_eq!(shows(&all), [true, true, true], "All shows everything");
+    assert_eq!(
+        shows(&live),
+        [true, false, false],
+        "Live shows only live seshes"
+    );
+    assert_eq!(
+        shows(&today),
+        [true, false, false],
+        "Today shows live seshes and leaves out one two days away"
+    );
+    assert_eq!(
+        shows(&later),
+        [false, true, false],
+        "Later shows only upcoming seshes after today"
+    );
+    assert_eq!(
+        shows(&asks),
+        [false, false, true],
+        "Asked for shows only asks"
+    );
+    assert_eq!(
+        shows(&searched),
+        [false, false, false],
+        "a choice and a search narrow the board together"
+    );
+    assert!(
+        all.contains(r#"Asked for <span class="filter-count">1</span>"#),
+        "each choice shows how many it holds"
+    );
+    assert!(
+        live.contains(r#"<input type="hidden" name="show" value="live">"#),
+        "searching keeps the chosen view"
+    );
+    assert!(
+        all.contains(r#"<details class="filter-menu">"#) && !all.contains("board-filters"),
+        "the choices sit in a menu beside search, not a row that runs off the screen"
+    );
+    assert!(
+        live.contains(r#"aria-label="Show: Live""#),
+        "the menu button names the current choice"
+    );
+}
+
+#[tokio::test]
+async fn the_list_beside_the_pane_has_a_resize_handle() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+
+    // Act
+    let board = support::body_text(app.get("/", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        board.contains(r#"class="split-handle" role="separator" aria-orientation="vertical""#),
+        "the edge between the list and the pane is a separator that can be dragged"
+    );
+    assert!(
+        board.contains(r#"aria-label="Resize the list""#) && board.contains(r#"tabindex="0""#),
+        "the edge is named and can be reached with the keyboard, so the arrow keys work too"
     );
 }

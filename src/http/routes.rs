@@ -28,7 +28,7 @@ use crate::state::AppState;
 use crate::views;
 use crate::views::ask::AskView;
 use crate::views::auth::SignInOptions;
-use crate::views::board::BoardView;
+use crate::views::board::{BoardFilter, BoardView};
 use crate::views::calendar::CalendarAudience;
 use crate::views::detail::{DetailView, JoinState, MaybeState};
 use crate::views::host::HostView;
@@ -132,6 +132,9 @@ pub fn build_router(state: AppState) -> Router {
 struct SearchQuery {
     #[serde(default)]
     q: String,
+    /// Which part of the board to show: `live`, `today`, `later`, or `asks`.
+    #[serde(default)]
+    show: String,
 }
 
 /// Which post sheet to open: `mode=ask` for Ask, or `ask=<id>` to host that ask.
@@ -829,6 +832,7 @@ async fn get_board(
                 hosted: &hosted,
                 held,
                 feedback: state.config().feedback_url.is_some(),
+                filter: BoardFilter::from_query(&query.show),
             })
         })
         .await?;

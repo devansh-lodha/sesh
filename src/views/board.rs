@@ -11,11 +11,87 @@ use std::fmt::Write as _;
 use crate::domain::{Ask, HostPrompt, Seat, SeatStatus, Sesh, Timestamp, UserId};
 use crate::views::assets;
 use crate::views::layout::{
-    Chrome, Live, Page, PageContext, escape_html, icon, render_page, seats_pill, time_tag,
+    Chrome, Live, Page, PageContext, encode_query_value, escape_html, icon, render_page,
+    seats_pill, time_tag,
 };
 
-/// Search appears once the board holds more seshes than fit on one screen.
-const SEARCH_THRESHOLD: usize = 5;
+/// Which part of the board to show. The choices narrow by time, never by topic, so a host
+/// never has to file a sesh under a category before posting it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BoardFilter {
+    /// Live seshes, upcoming seshes, and asks.
+    #[default]
+    All,
+    /// Live seshes only.
+    Live,
+    /// Live seshes and upcoming ones that start later today (IST).
+    Today,
+    /// Upcoming seshes that start after today.
+    Later,
+    /// Asks only.
+    Asks,
+}
+
+impl BoardFilter {
+    /// Every choice, in the order the board shows them.
+    const ALL: [Self; 5] = [Self::All, Self::Live, Self::Today, Self::Later, Self::Asks];
+
+    /// Reads the `show` query value. Anything unknown shows everything.
+    #[must_use]
+    pub fn from_query(raw: &str) -> Self {
+        match raw.trim() {
+            "live" => Self::Live,
+            "today" => Self::Today,
+            "later" => Self::Later,
+            "asks" => Self::Asks,
+            _ => Self::All,
+        }
+    }
+
+    /// The `show` query value, or `None` for the default.
+    const fn param(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Live => Some("live"),
+            Self::Today => Some("today"),
+            Self::Later => Some("later"),
+            Self::Asks => Some("asks"),
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Live => "Live",
+            Self::Today => "Today",
+            Self::Later => "Later",
+            Self::Asks => "Asked for",
+        }
+    }
+
+    /// What an empty choice says while other choices still hold something.
+    const fn empty_message(self) -> &'static str {
+        match self {
+            Self::All => "Nothing on right now",
+            Self::Live => "Nothing live right now",
+            Self::Today => "Nothing on today",
+            Self::Later => "Nothing after today",
+            Self::Asks => "No asks right now",
+        }
+    }
+
+    /// The board's address for this choice, keeping the search.
+    fn href(self, query: &str) -> String {
+        let query = query.trim();
+        match (self.param(), query.is_empty()) {
+            (None, true) => String::from("/"),
+            (None, false) => format!("/?q={}", encode_query_value(query)),
+            (Some(show), true) => format!("/?show={show}"),
+            (Some(show), false) => format!("/?show={show}&q={}", encode_query_value(query)),
+        }
+    }
+}
 
 /// Everything the board shows to one person.
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +115,8 @@ pub struct BoardView<'a> {
     pub held: Option<(&'a Sesh, &'a Seat)>,
     /// Whether the You tab has a feedback box to link to.
     pub feedback: bool,
+    /// Which part of the board to show.
+    pub filter: BoardFilter,
 }
 
 /// Renders the board.
@@ -58,14 +136,25 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         .len()
         .saturating_add(view.upcoming.len())
         .saturating_add(view.asks.len());
-    let show_search = searching || total >= SEARCH_THRESHOLD;
-    // The toolbar carries its own copy of search and Post: on phones search sits below the
-    // activity and Post floats at the bottom, an order one element cannot follow.
-    let toolbar_search = if show_search {
-        render_search(view.query, "search toolbar-search")
-    } else {
-        String::new()
+    // Search and the Show menu appear as soon as the board holds anything: on a short board
+    // they cost one line, and people look for search before they scroll. An empty board
+    // offers only Post. The toolbar carries its own copy of search and Post: on phones search
+    // sits below the activity and Post floats at the bottom, an order one element cannot
+    // follow.
+    let show_search = searching || total > 0;
+    let (upcoming_today, upcoming_later) = split_upcoming(view.upcoming, now);
+    let menu = render_filter_menu(view, &upcoming_today, &upcoming_later);
+    let search_row = |row_class: &str, search_class: &str| {
+        if show_search {
+            format!(
+                r#"<div class="{row_class}">{}{menu}</div>"#,
+                render_search(view.query, view.filter, search_class)
+            )
+        } else {
+            String::new()
+        }
     };
+    let toolbar_search = search_row("search-row toolbar-search-row", "search toolbar-search");
     let mut html = format!(
         r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{toolbar_search}<a class="button button-prominent toolbar-post" href="/post">{plus}Post</a>{you_button}</div><div class="board-list">"#,
         plus = icon("plus")
@@ -75,8 +164,16 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str(&activity);
     }
 
-    if show_search {
-        html.push_str(&render_search(view.query, "search"));
+    html.push_str(&search_row("search-row", "search"));
+
+    let shown = Shown::pick(view, &upcoming_today, &upcoming_later);
+    if total > 0 && shown.is_empty() {
+        let _ = write!(
+            html,
+            r#"<section class="empty"><p class="empty-title">{}</p><a class="button button-glass" href="{}">Show everything</a></section>"#,
+            view.filter.empty_message(),
+            escape_html(&BoardFilter::All.href(view.query))
+        );
     }
 
     if total == 0 {
@@ -95,29 +192,35 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         }
     }
 
-    if !view.live.is_empty() {
+    if !shown.live.is_empty() {
         html.push_str(r#"<section class="section"><h2 class="section-title"><span class="live-dot" aria-hidden="true"></span>Live</h2><ul class="list">"#);
-        for &sesh in view.live {
+        for &sesh in shown.live {
             render_live_row(&mut html, sesh, view.user_id);
         }
         html.push_str("</ul></section>");
     }
 
-    if !view.upcoming.is_empty() {
-        html.push_str(
-            r#"<section class="section"><h2 class="section-title">Upcoming</h2><ul class="list">"#,
+    if !shown.upcoming.is_empty() {
+        let title = match view.filter {
+            BoardFilter::Today => "Later today",
+            BoardFilter::Later => "Later",
+            BoardFilter::All | BoardFilter::Live | BoardFilter::Asks => "Upcoming",
+        };
+        let _ = write!(
+            html,
+            r#"<section class="section"><h2 class="section-title">{title}</h2><ul class="list">"#
         );
-        for &sesh in view.upcoming {
+        for &sesh in &shown.upcoming {
             render_upcoming_row(&mut html, sesh, view.user_id, now);
         }
         html.push_str("</ul></section>");
     }
 
-    if !view.asks.is_empty() {
+    if !shown.asks.is_empty() {
         html.push_str(
             r#"<section class="section"><h2 class="section-title">Asked for</h2><ul class="list">"#,
         );
-        for &ask in view.asks {
+        for &ask in shown.asks {
             render_ask_row(&mut html, ask, view.user_id, now);
         }
         html.push_str("</ul></section>");
@@ -134,10 +237,111 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     ))
 }
 
-/// The search form, as a GET to the board so it works without scripts.
-fn render_search(query: &str, class: &str) -> String {
+/// Splits upcoming seshes into those starting later today (IST) and those after today.
+fn split_upcoming<'a>(upcoming: &[&'a Sesh], now: Timestamp) -> (Vec<&'a Sesh>, Vec<&'a Sesh>) {
+    let today = now.format_ist_date();
+    let mut later_today: Vec<&'a Sesh> = Vec::new();
+    let mut after_today: Vec<&'a Sesh> = Vec::new();
+    for &sesh in upcoming {
+        if sesh.start_at.format_ist_date() == today {
+            later_today.push(sesh);
+        } else {
+            after_today.push(sesh);
+        }
+    }
+    (later_today, after_today)
+}
+
+/// What the chosen filter leaves on the board.
+struct Shown<'a> {
+    live: &'a [&'a Sesh],
+    upcoming: Vec<&'a Sesh>,
+    asks: &'a [&'a Ask],
+}
+
+impl<'a> Shown<'a> {
+    fn pick(
+        view: &BoardView<'a>,
+        upcoming_today: &[&'a Sesh],
+        upcoming_later: &[&'a Sesh],
+    ) -> Self {
+        let none_live: &'a [&'a Sesh] = &[];
+        let no_asks: &'a [&'a Ask] = &[];
+        let (live, upcoming, asks) = match view.filter {
+            BoardFilter::All => (view.live, view.upcoming.to_vec(), view.asks),
+            BoardFilter::Live => (view.live, Vec::new(), no_asks),
+            BoardFilter::Today => (view.live, upcoming_today.to_vec(), no_asks),
+            BoardFilter::Later => (none_live, upcoming_later.to_vec(), no_asks),
+            BoardFilter::Asks => (none_live, Vec::new(), view.asks),
+        };
+        Self {
+            live,
+            upcoming,
+            asks,
+        }
+    }
+
+    const fn is_empty(&self) -> bool {
+        self.live.is_empty() && self.upcoming.is_empty() && self.asks.is_empty()
+    }
+}
+
+/// The Show menu beside search: a button naming the current choice, opening a list of every
+/// choice with how many it holds. It is a `details` element of plain links, so it opens and
+/// works without scripts, and the address says which choice is open.
+fn render_filter_menu(
+    view: &BoardView<'_>,
+    upcoming_today: &[&Sesh],
+    upcoming_later: &[&Sesh],
+) -> String {
+    let mut options = String::new();
+    let mut current_count = 0;
+    for filter in BoardFilter::ALL {
+        let count = match filter {
+            BoardFilter::All => view
+                .live
+                .len()
+                .saturating_add(view.upcoming.len())
+                .saturating_add(view.asks.len()),
+            BoardFilter::Live => view.live.len(),
+            BoardFilter::Today => view.live.len().saturating_add(upcoming_today.len()),
+            BoardFilter::Later => upcoming_later.len(),
+            BoardFilter::Asks => view.asks.len(),
+        };
+        let current = if filter == view.filter {
+            current_count = count;
+            r#" aria-current="page""#
+        } else {
+            ""
+        };
+        let _ = write!(
+            options,
+            r#"<a class="filter-option" href="{href}"{current}><span class="filter-check">{check}</span>{label} <span class="filter-count">{count}</span></a>"#,
+            href = escape_html(&filter.href(view.query)),
+            label = filter.label(),
+            check = icon("check"),
+        );
+    }
+    let narrowed = if view.filter == BoardFilter::All {
+        ""
+    } else {
+        " filter-button-on"
+    };
     format!(
-        r#"<form class="{class}" method="get" action="/" role="search"><label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
+        r#"<details class="filter-menu"><summary class="filter-button{narrowed}" aria-label="Show: {label}"><span class="filter-button-label">{label}</span><span class="filter-count">{current_count}</span><span class="filter-chevron">{chevron}</span></summary><div class="filter-list">{options}</div></details>"#,
+        label = view.filter.label(),
+        chevron = icon("chevron-right"),
+    )
+}
+
+/// The search form, as a GET to the board so it works without scripts. It carries the
+/// chosen filter, so searching keeps the view the person picked.
+fn render_search(query: &str, filter: BoardFilter, class: &str) -> String {
+    let keep = filter.param().map_or_else(String::new, |show| {
+        format!(r#"<input type="hidden" name="show" value="{show}">"#)
+    });
+    format!(
+        r#"<form class="{class}" method="get" action="/" role="search">{keep}<label class="search-field">{}<input type="search" name="q" value="{}" aria-label="Search what people are doing" enterkeyhint="search" autocomplete="off"></label></form>"#,
         icon("search"),
         escape_html(query)
     )
@@ -152,7 +356,7 @@ fn render_pane(html: &mut String) {
     let close = icon("xmark");
     let _ = write!(
         html,
-        r#"<section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
+        r#"<div class="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div><section id="pane" class="pane" aria-label="Details"><div class="pane-bar" hidden><button type="button" class="float-button glass" data-pane-close aria-label="Close">{close}</button><span class="pane-trailing"></span></div><div class="pane-content" hidden></div><div class="pane-empty">{empty}<p>Pick a sesh or an ask to see it here.</p></div></section><dialog id="desk-sheet" class="desk-sheet glass"><div class="desk-sheet-bar"><button type="button" class="float-button" data-sheet-close aria-label="Close">{close}</button><p class="desk-sheet-title"></p><span aria-hidden="true"></span></div><div class="desk-sheet-body"></div></dialog>"#,
         empty = icon("now")
     );
 }

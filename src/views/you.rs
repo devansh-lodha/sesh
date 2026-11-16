@@ -42,7 +42,7 @@ pub fn render_you_screen(view: &YouView<'_>) -> String {
     let name_escaped = escape_html(view.first_name.as_str());
     let avatar = render_avatar(view.ctx.avatar_url, view.first_name);
     let mut html = format!(
-        r#"<div class="profile-head">{avatar}<div><h1 class="large-title">You</h1><p class="lead lead-tight">Signed in as {name_escaped}</p></div></div>"#
+        r#"<div class="profile-head">{avatar}<div><h1 class="large-title">{name_escaped}</h1><p class="lead lead-tight">Signed in with your IITGN Google account</p></div></div>"#
     );
 
     let _ = write!(

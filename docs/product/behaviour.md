@@ -134,7 +134,7 @@ The board is the home screen. From the top:
 3. Upcoming seshes, by start time.
 4. Asks, newest first.
 
-Each sesh row shows its line, where, the time, and the room left. Search appears once the board holds five or more items and matches words in the lines; there are no other filters, and nothing is ranked by person or predicted interest.
+Each sesh row shows its line, where, the time, and the room left. Search sits at the top whenever the board holds anything and matches words in the lines of seshes and asks; an empty board offers only Post. Beside search, a Show menu narrows the board by time: All (the default), Live, Today (live seshes and those starting later today), Later (upcoming seshes after today), and Asked for, which shows only asks. Each choice shows how many it holds, the button names the current one, and a choice and a search work together. On a wide screen, the edge between the list and the pane can be dragged to make the list wider or narrower, the arrow keys do the same, a double click resets it, and the width is remembered on that device. There are no topic categories, and nothing is ranked by person or predicted interest.
 
 - Share opens the phone's share sheet, or copies a short text and link on a computer, so people can pass a sesh into their own groups. A shared link opens that sesh right after sign-in.
 - While the host's badge is on screen, the phone is asked to keep the display on, so it can sit on the table.
@@ -172,7 +172,7 @@ The Google Calendar and Outlook choices say they use the calendar's usual remind
 
 ## You
 
-The You screen holds:
+The You screen is titled with your display name and says you are signed in with your IITGN Google account, never showing the email. It holds:
 
 - Your seshes, your seat, and your asks.
 - The name others see: any single word, up to 40 characters, your Google first name until changed.
@@ -186,8 +186,8 @@ The You screen holds:
 ## Screens
 
 1. Sign in: Continue with Google for IITGN accounts. Development builds also offer an email form. Inside other apps' built-in browsers, where Google refuses sign-in, the screen says so and offers to open the link in a real browser.
-2. How Sesh works: shown once per device. It says you can post what you are doing, ask for what you want to learn, and walk over to join.
-3. Board: the urgent item, live seshes, upcoming seshes, asks, and search once the board is busy.
+2. How Sesh works: shown once per device, and again from You. In a few lines each, it covers joining (On my way, Save me a seat, and Maybe), showing you came with the host's code, hosting (up to 3 seshes at once), asking for a sesh you want to learn, and keeping seshes in Google Calendar.
+3. Board: the urgent item, search with the Show menu once the board holds anything, live seshes, upcoming seshes, and asks.
 4. Post: Host and Ask modes, with the reminders, on one sheet.
 5. Check in: I'm here, with the planned place to confirm or edit, and when check-in opens if it has not yet.
 6. Host view: the table badge in large type with each arrival code, people on the way with Arrived and Remove, the maybe count, and Manage (end time, details, end). Codes refresh each minute.

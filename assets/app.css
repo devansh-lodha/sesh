@@ -1862,6 +1862,16 @@ input::-webkit-date-and-time-value {
   margin: 0;
 }
 
+/* How Sesh works groups its rows under short headings that sit close to their list. */
+.welcome .lead {
+  margin: -8px 0 0;
+  text-align: center;
+}
+
+.welcome .section-title {
+  margin: 8px 0 -6px;
+}
+
 /* Banners, toasts, and alerts float above everything on glass. */
 .notices {
   position: fixed;
@@ -2455,9 +2465,10 @@ input::-webkit-date-and-time-value {
 /* Wide screens with scripts turn the board into one window: a toolbar across the top, the
    board on the left, and the picked sesh or ask in a pane on the right. Phones and pages
    without scripts never show these extras. */
-.toolbar-search,
+.search-row.toolbar-search-row,
 .toolbar-post,
-.pane {
+.pane,
+.split-handle {
   display: none;
 }
 
@@ -2566,7 +2577,7 @@ dialog.desk-sheet .notices {
 
   .chrome-home .edge-top,
   .chrome-home .post-button,
-  .board-list > .search {
+  .board-list > .search-row {
     display: none;
   }
 
@@ -2597,11 +2608,15 @@ dialog.desk-sheet .notices {
   }
 
 
-  .toolbar-search {
-    display: block;
-    flex: 0 1 20rem;
-    min-width: 12rem;
+  .search-row.toolbar-search-row {
+    display: flex;
+    flex: 0 1 28rem;
+    min-width: 18rem;
     margin: 0 0 0 auto;
+  }
+
+  .toolbar-search-row > .toolbar-search {
+    display: block;
   }
 
   .toolbar-post {
@@ -2610,7 +2625,7 @@ dialog.desk-sheet .notices {
     padding: 10px 18px 10px 14px;
   }
 
-  .toolbar-search + .toolbar-post {
+  .toolbar-search-row + .toolbar-post {
     margin-left: 0;
   }
 
@@ -2623,8 +2638,58 @@ dialog.desk-sheet .notices {
   }
 
   .board-list {
+    grid-column: 1;
+    grid-row: 2;
     min-width: 0;
     padding: 20px 20px calc(var(--safe-bottom) + 40px);
+  }
+
+  /* The edge between the list and the pane. Drag it, or focus it and use the arrow keys, to
+     make the list wider or narrower; a double click puts it back. */
+  .split-handle {
+    display: block;
+    grid-column: 2;
+    grid-row: 2;
+    position: sticky;
+    z-index: 5;
+    top: var(--toolbar-height);
+    justify-self: start;
+    width: 12px;
+    height: calc(100vh - var(--toolbar-height));
+    height: calc(100svh - var(--toolbar-height));
+    margin-left: -6px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .split-handle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 4px;
+    height: 40px;
+    border-radius: 2px;
+    background: var(--separator-strong);
+    transform: translateY(-50%);
+    opacity: 0;
+    transition: opacity 160ms var(--ease);
+  }
+
+  .split-handle:hover::after,
+  .split-handle:focus-visible::after,
+  .split-handle[data-dragging]::after {
+    opacity: 1;
+  }
+
+  .split-handle:focus-visible {
+    outline: none;
+    box-shadow: inset 2px 0 0 var(--tint), inset -2px 0 0 var(--tint);
+  }
+
+  .chrome-home .main[data-resizing] {
+    cursor: col-resize;
+    user-select: none;
   }
 
   .board-list > .section:first-child {
@@ -2662,6 +2727,8 @@ dialog.desk-sheet .notices {
 
   .pane {
     display: block;
+    grid-column: 2;
+    grid-row: 2;
     position: sticky;
     top: var(--toolbar-height);
     height: calc(100vh - var(--toolbar-height));
@@ -2747,6 +2814,7 @@ dialog.desk-sheet .notices {
   }
 
   .chrome-home .main:has(.empty-hero) .pane,
+  .chrome-home .main:has(.empty-hero) .split-handle,
   .chrome-home .main:has(.board-list > .empty) .pane-empty > * {
     display: none;
   }
@@ -2941,4 +3009,135 @@ dialog.desk-sheet .notices {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+/* The search row: search and the Show menu side by side. */
+.search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 16px;
+}
+
+.search-row > .search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The Show menu: a button naming the current choice, and a list that drops below it. The
+   chosen option carries a check mark and bold text, so it never relies on colour alone. */
+.filter-menu {
+  position: relative;
+  flex: none;
+}
+
+.filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px 0 16px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.filter-button::-webkit-details-marker {
+  display: none;
+}
+
+.filter-button:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+.filter-button-on {
+  background: var(--tint-soft);
+  color: var(--tint);
+}
+
+.filter-menu[open] > .filter-button {
+  background: var(--fill-strong);
+  color: var(--label);
+}
+
+.filter-chevron {
+  display: inline-flex;
+  transform: rotate(90deg);
+  transition: transform 160ms var(--ease);
+}
+
+.filter-chevron .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.filter-menu[open] .filter-chevron {
+  transform: rotate(-90deg);
+}
+
+.filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.filter-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 15rem;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--glass-solid);
+  box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--separator);
+}
+
+.filter-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px 0 8px;
+  border-radius: 10px;
+  color: var(--label);
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.filter-option:hover,
+.filter-option:focus-visible {
+  background: var(--fill);
+  outline: none;
+}
+
+.filter-option .filter-count {
+  margin-left: auto;
+}
+
+.filter-check {
+  display: inline-flex;
+  width: 20px;
+  color: var(--tint);
+  visibility: hidden;
+}
+
+.filter-check .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.filter-option[aria-current="page"] {
+  font-weight: 700;
+}
+
+.filter-option[aria-current="page"] .filter-check {
+  visibility: visible;
 }

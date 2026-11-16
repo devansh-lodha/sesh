@@ -104,20 +104,76 @@ pub fn render_signin_screen(
 /// already validated.
 #[must_use]
 pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
+    // One line per feature people miss when nobody tells them it exists. Kept short: this
+    // is a map of the app, and each screen explains the rest when it is used.
+    let row = |symbol: &str, title: &str, sub: &str| {
+        format!(
+            r#"<li class="row row-static"><span class="row-icon">{}</span><span class="row-text"><span class="row-title">{title}</span><span class="row-sub">{sub}</span></span></li>"#,
+            icon(symbol)
+        )
+    };
+    let join = [
+        row(
+            "walk",
+            "Live now? Tap On my way",
+            "Pick how soon you'll arrive. Your seat is held for 15 minutes, and you see where to go and who is hosting.",
+        ),
+        row(
+            "clock",
+            "Later on? Save me a seat",
+            "You're told when the host checks in, and then you have 15 minutes to get there.",
+        ),
+        row(
+            "person",
+            "Not sure yet? Tap Maybe",
+            "The host sees how many might come. A maybe holds no seat.",
+        ),
+        row(
+            "check",
+            "Show you came",
+            "When you arrive, type the 3-digit code beside your name on the host's phone. Then Sesh shows only a timer, so you can put the phone away.",
+        ),
+    ]
+    .concat();
+    let host = [
+        row(
+            "plus",
+            "Post what you're up to",
+            "Tap Post, write one line and where, now or up to 7 days ahead. You can host up to 3 seshes at once, so the board stays open to everyone.",
+        ),
+        row(
+            "search",
+            "Ask for what you want to learn",
+            "In Post, switch to Ask and write one line. Others tap I'd join, and anyone who knows it can tap Host this.",
+        ),
+    ]
+    .concat();
+    let track = [
+        row(
+            "calendar",
+            "Keep your seshes in Google Calendar",
+            "Turn it on in You, and every sesh you host or join shows up in a Sesh calendar with a reminder. Add to calendar on a sesh does it for just that one.",
+        ),
+        row(
+            "share",
+            "Share a sesh",
+            "Send it to your own groups. The link opens it right after sign-in.",
+        ),
+    ]
+    .concat();
     let body = format!(
         r#"<section class="welcome">
 <h1 class="large-title">How Sesh works</h1>
-<ul class="list">
-<li class="row row-static"><span class="row-icon">{post}</span><span class="row-text"><span class="row-title">Post what you're up to</span><span class="row-sub">Something you're doing or want to learn. Say where, the way you'd tell a friend.</span></span></li>
-<li class="row row-static"><span class="row-icon">{walk}</span><span class="row-text"><span class="row-title">People walk over</span><span class="row-sub">They tap how soon they'll arrive, and you see them coming.</span></span></li>
-<li class="row row-static"><span class="row-icon">{check}</span><span class="row-text"><span class="row-title">Meet, then put the phone away</span><span class="row-sub">Sesh shows only a timer until you're done.</span></span></li>
-</ul>
-<p class="footnote">Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one.</p>
+<p class="lead">People on campus post what they're doing or want to learn, and others walk over to join.</p>
+<h2 class="section-title">Join a sesh</h2>
+<ul class="list">{join}</ul>
+<h2 class="section-title">Host or ask</h2>
+<ul class="list">{host}</ul>
+<h2 class="section-title">Stay on track</h2>
+<ul class="list">{track}</ul>
+<p class="footnote">Names are shown only to people in the same sesh, and Sesh keeps nothing about you after a sesh ends, beyond a calendar link if you ask for one. You can open this again from You.</p>
 <a class="button button-prominent button-large" href="{next}">Continue</a>
 </section>"#,
-        post = icon("plus"),
-        walk = icon("walk"),
-        check = icon("check"),
         next = escape_html(next)
     );
 

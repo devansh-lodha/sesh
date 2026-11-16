@@ -48,11 +48,18 @@ What happened, newest last. Each entry says what changed, what is open, and what
   - Two devices connecting at the same moment make two Sesh calendars.
   - A calendar link has no expiry beyond turning sync off or ending all activity.
 - The learning and technology reference was compiled section by section, which left gaps flagged at the end of each section and repeated end notes. It is now one consistent document in #43, under `docs/reference/`.
+- Merged #41 to #44. #44 brought Anurag's log of five sessions with people outside the team into USERS.md.
+- From those sessions, three pull requests:
+  - #45: How Sesh works covers the features people missed (S81, decision 55), a fourth sesh says the limit and how to make room (S82), and You is titled with the display name (S83).
+  - #46: search and a Show menu that narrows the board by time (S84, S85, decision 56), and a list beside the pane that can be resized (S86). In review, search and the menu now stay off an empty board, Later replaces Later this week since seshes run up to 7 days ahead, and S86 claims only the separator its test checks. Dragging, the arrow keys, and the double click were checked by hand.
+  - #47: USERS.md says what changed for each person and what we declined, with reasons. Checked against merge and deploy times: #34 to #36 and #40 merged at 6:46 PM on 15 Nov and were live by 6:53 PM. Arjun's session is logged at 4:00 PM that day, yet used asks, Add to calendar, and calendar sync, so its time is being confirmed. Entries crediting changes that were live before a session now say so.
+- A recount of the survey export found two rounding slips: 33 of 52 is 63%, not 64%, and 47 of 55 is 85%, not 86%. Corrected in #47; older decision entries keep their figures.
 
 ## Open threads
 
-- #42: approve and merge. After the deploy, open Sesh once on the device that turned calendar sync on, so its link moves to the account, then check that a second device shows sync on.
-- #43: approve and merge the reference, then refine [reasoning/theory.md](reasoning/theory.md) from it.
-- 16 Nov: log the sessions with people outside the team in USERS.md before the CS 437 acceptance run and presentation. The run includes a timed feature request from outside the team, handled with the new-feature skill.
+- After the #42 deploy: open Sesh once on the device that turned calendar sync on, so its link moves to the account, then check that a second device shows sync on.
+- Refine [reasoning/theory.md](reasoning/theory.md) from the reference in #43.
+- USERS.md: confirm the time of Arjun's session.
+- 16 Nov: the CS 437 acceptance run includes a timed feature request from outside the team, handled with the new-feature skill.
 - After the presentation: the calendar sync limits listed on 16 Nov.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
