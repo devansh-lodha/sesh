@@ -8,13 +8,13 @@ Every row of SPEC.md is one checkable promise with a fixed ID (S1, S2, ...) and 
 
 ## Layers
 
-On 16 Nov 2026 the suite held 140 tests, all passing.
+On 16 Nov 2026 the suite held 143 tests, all passing.
 
 | Layer | Where | What it proves |
 | --- | --- | --- |
 | Rules and timers | `tests/domain_lifecycle.rs` (51) | Every rule, limit, and timer, with synthetic timestamps and no sleeping: seats, maybes, asks, codes, notices, and the half-seat rule |
 | Concurrency | `tests/concurrency.rs` (1) | Two people can never both get the last seat |
-| HTTP flows | `tests/http_flows.rs` (47) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, feedback, asks, the wide-screen markers, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
+| HTTP flows | `tests/http_flows.rs` (50) | End-to-end flows through the router in memory (`tower::ServiceExt::oneshot`): sign-in, privacy, redirects, headers, cross-site posts, feedback, asks, the wide-screen markers, and every fixed regression. Google sign-in runs against a local stand-in for Google's token endpoint |
 | Calendar sync | `tests/calendar_sync.rs` (11) | Connecting, entry content, leaving, cancelling, switching off, sync following the account to every device, a page-load sync that cannot undo a newer post, the two-minute limit, a refused link, and declined access, against a local stand-in for Google's token, revoke, and Calendar endpoints |
 | Invariants | `tests/invariants.rs` (1) | 64 seeded runs of 400 random actions by six people. After every step: nobody holds two seats or hosts more than three seshes, no sesh overfills, no host overlaps or sits in their own sesh, nobody hosts a sesh while holding a seat in an upcoming one at the same time, removed people stay out, nothing outlives its end, and no notice dangles. Each run also survives a save and restore unchanged |
 | Restarts | `tests/restart.rs` (6) | The saved board comes back, is deleted once read, is ignored when stale, survives a start that cannot listen, is saved even while an upload is stalled, and ids never repeat after a start with no saved board |

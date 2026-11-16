@@ -387,3 +387,12 @@ Instead of three lines on posting, walking over, and putting the phone away.
 In his user session, Arjun joined an upcoming sesh and tapped I'd join on an ask, then said the features were not apparent: he found asks only by scrolling to the bottom, did not know he could ask for a sesh, and learned that Sesh can keep his seshes in Google Calendar only by stumbling on You. The three-line welcome described posting, though, as he put it, most people will join, or host when someone asks.
 
 How Sesh works now covers, in a sentence or two each, joining with On my way, Save me a seat, and Maybe; the arrival code; posting and the three-sesh limit; asking; Google Calendar; and sharing. It is still shown once per device and opens again from You. The case against is a longer first screen before the board. It loses because Continue is always one tap away, each row is a short title and a sentence or two under one of three headings, and each screen still explains itself when it is used, so the welcome is a map of the app, not a manual.
+
+### 56. The board narrows by time, never by topic
+
+Instead of search only from five items, and no other way to narrow the board.
+
+In the user sessions, Abhinav looked for search on a board of four items and found none, and asked for filters by topic: study, sports, music. Arjun found asks only by scrolling past every sesh. So search now appears as soon as the board holds anything, and a Show menu beside it narrows the board to Live, Today, Later, or Asked for, each with how many it holds.
+
+The choices narrow by time, never by topic or by person. A topic filter works only if every host files a sesh under a category first, which is the form entry 8 refused: one free-text line that asks nobody to label what they know. Time sorts nobody into a circle, so the board stays one board for every account (entry 2). The case against is one more control on a calm board. It loses because the menu is a single button that names its choice and starts at All, and an empty board shows neither search nor the menu.
+
