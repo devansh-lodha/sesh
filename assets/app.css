@@ -2942,3 +2942,51 @@ dialog.desk-sheet .notices {
     outline-offset: -2px;
   }
 }
+
+/* Board filters: a row of choices under search that scrolls sideways on narrow phones. The
+   chosen one is filled and bold, so it never relies on colour alone. */
+.board-filters {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.board-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.filter-chip[aria-current="page"] {
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-weight: 700;
+}
+
+.filter-chip:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+.filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}

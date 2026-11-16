@@ -1091,7 +1091,17 @@
   }
 
   // Wires up elements that need per-page setup; safe to run again after each swap.
+  // On a narrow phone the row of board filters scrolls sideways, so bring the chosen one
+  // into view instead of leaving it past the edge.
+  function showChosenFilter() {
+    var row = document.querySelector(".board-filters");
+    var chosen = row && row.querySelector("[aria-current]");
+    if (!chosen || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft = Math.max(0, chosen.offsetLeft - row.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2);
+  }
+
   function enhance() {
+    showChosenFilter();
     // Stepper buttons need this script, so they stay hidden without it; typing still works.
     var steppers = document.querySelectorAll("[data-stepper]");
     for (var st = 0; st < steppers.length; st++) {

@@ -2062,3 +2062,104 @@ async fn a_sesh_at_the_time_you_host_offers_no_seat_and_names_your_sesh() {
         "there is no seat to save while the viewer hosts at that time"
     );
 }
+
+#[tokio::test]
+async fn search_is_always_on_the_board() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+
+    // Act
+    let empty = support::body_text(app.get("/", Some(&viewer)).await).await;
+    let _posted = app.post_live_sesh(&host, "Origami", 3).await;
+    let one = support::body_text(app.get("/", Some(&viewer)).await).await;
+
+    // Assert
+    assert!(
+        empty.contains(r#"role="search""#),
+        "search is there even on an empty board"
+    );
+    assert!(
+        one.contains(r#"role="search""#),
+        "search is there with a single sesh on the board"
+    );
+}
+
+#[tokio::test]
+async fn board_filters_show_live_today_later_and_asks() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
+    let live_host = app.cookie("live@iitgn.ac.in", "Kabir");
+    let later_host = app.cookie("later@iitgn.ac.in", "Tara");
+    let asker = app.cookie("asker@iitgn.ac.in", "Neel");
+    let _live = app.post_live_sesh(&live_host, "Live+jam", 3).await;
+    let in_two_days = Timestamp::now().plus_mins(48 * 60);
+    let _later = app
+        .post_sesh(
+            &later_host,
+            &format!(
+                "description=Weekend+chess&place=Library&start_mode=later&start_at={}&until=60&seats=3",
+                in_two_days.format_ist_datetime_local()
+            ),
+        )
+        .await;
+    drop(app.post("/asks", Some(&asker), "text=Learn+guitar").await);
+    let page = |path: &'static str| {
+        let app = &app;
+        let viewer = &viewer;
+        async move { support::body_text(app.get(path, Some(viewer)).await).await }
+    };
+
+    // Act
+    let all = page("/").await;
+    let live = page("/?show=live").await;
+    let today = page("/?show=today").await;
+    let later = page("/?show=later").await;
+    let asks = page("/?show=asks").await;
+    let searched = page("/?show=later&q=jam").await;
+
+    // Assert
+    let shows = |html: &str| {
+        [
+            html.contains("Live jam"),
+            html.contains("Weekend chess"),
+            html.contains("Learn guitar"),
+        ]
+    };
+    assert_eq!(shows(&all), [true, true, true], "All shows everything");
+    assert_eq!(
+        shows(&live),
+        [true, false, false],
+        "Live shows only live seshes"
+    );
+    assert_eq!(
+        shows(&today),
+        [true, false, false],
+        "Today shows live seshes and leaves out one two days away"
+    );
+    assert_eq!(
+        shows(&later),
+        [false, true, false],
+        "Later this week shows only upcoming seshes after today"
+    );
+    assert_eq!(
+        shows(&asks),
+        [false, false, true],
+        "Asked for shows only asks"
+    );
+    assert_eq!(
+        shows(&searched),
+        [false, false, false],
+        "a choice and a search narrow the board together"
+    );
+    assert!(
+        all.contains(r#"Asked for <span class="filter-count">1</span>"#),
+        "each choice shows how many it holds"
+    );
+    assert!(
+        live.contains(r#"<input type="hidden" name="show" value="live">"#),
+        "searching keeps the chosen view"
+    );
+}
