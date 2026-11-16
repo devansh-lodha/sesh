@@ -34,7 +34,7 @@ Batches, branches, and hostels already decide who meets whom, and WhatsApp group
 
 A sesh is one line on what you are doing, plus where, when, and how many seats. Never expertise, skills, levels, categories, or tags.
 
-64% of students with something to show hold back because they do not feel expert enough, and 44% because it feels like showing off. Asking people to list expertise turns learning into credentials. A sesh says what you are doing, not what you can teach.
+63% of students with something to show hold back because they do not feel expert enough, and 44% because it feels like showing off. Asking people to list expertise turns learning into credentials. A sesh says what you are doing, not what you can teach.
 
 ### 6. Names stay private, and faces stay off
 

@@ -12,7 +12,7 @@
 
 An IITGN student who wants to learn or do something alongside other people on campus, but does not know who is doing what nearby and finds it awkward to approach a stranger. Faculty and staff with an `@iitgn.ac.in` account use it the same way.
 
-Today they ask friends in their own circle, turn to an LLM or videos, or post in a batch WhatsApp group where an open invite gets buried. We surveyed 64 students and 4 faculty. 86% of the students had wanted to learn from someone on campus and not asked, and the most common reason, given by 47% of them, was not knowing who knew it. Three of the four faculty said students rarely ask about their wider work, and that they would welcome more.
+Today they ask friends in their own circle, turn to an LLM or videos, or post in a batch WhatsApp group where an open invite gets buried. We surveyed 64 students and 4 faculty. 86% of the students had wanted to learn from someone on campus and not asked, and the most common reason, given by 47% of them, was not knowing who knew it. All four faculty said students rarely ask about their wider work, and three would welcome more.
 
 With Sesh they post one line on what they are doing and where, others on campus tap to walk over and join, and the app steps back once they meet.
 

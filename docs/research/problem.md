@@ -19,7 +19,7 @@ These figures come from our survey of 64 students and 4 faculty. [survey.md](sur
 - 77% start with an LLM or a search when they want to learn something; 8% start with a friend or a senior.
 - For a niche skill, 66% would ask their own friends, 14% would know whom to ask, and 9% would skip people for AI or videos.
 - 86% wanted to learn from someone on campus and held back. Of those, 47% did not know who knew it, 44% felt awkward approaching a stranger, 38% doubted the person would be open, and 20% did not want to seem behind.
-- 81% have something they would happily show others, and 94% of them hold back, mostly because they do not feel expert enough (64%) or worry it looks like showing off (44%).
+- 81% have something they would happily show others, and 94% of them hold back, mostly because they do not feel expert enough (63%) or worry it looks like showing off (44%).
 - Only 17% learned in person with anyone outside their usual circle this semester.
 - Belonging averages 2.6 out of 5 among students who learned with no one and 3.7 among those who learned beyond their circle.
 - Three of four faculty are rarely asked about their work beyond their teaching and would welcome more; three of four doubt students would be interested.
