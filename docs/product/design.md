@@ -21,6 +21,7 @@ Inputs carry labels and no example text, so the words people post are their own.
 - Nothing imitates a notification badge. The You button shows only the person's photo, with no dot: a dot reads as something waiting, and the activity at the top of the board already shows what they host or hold.
 - Never used: coloured side borders thicker than 1px, eyebrow labels above headings, section numbers, gradient text, or hard offset shadows.
 - Motion: short and quiet, with page cross-fades where the browser supports them. Reduced motion turns it off.
+- The mark: a white S on Sesh's green, its tail stopping a step short of a dot, the spot people walk to. The stroke is heavy enough, and the gap wide enough, to read at 16px. It is the favicon, the app icon, and the picture in a shared link's preview.
 
 ## Phone layout
 

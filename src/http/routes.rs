@@ -419,9 +419,13 @@ fn theme_of(headers: &HeaderMap) -> Theme {
     auth::cookie_value(headers, THEME_COOKIE).map_or_else(Theme::default, Theme::from_choice)
 }
 
-fn sign_in_options(state: &AppState) -> SignInOptions {
+fn sign_in_options(state: &AppState) -> SignInOptions<'_> {
     let config = state.config();
-    SignInOptions::new(config.google.is_some(), config.allows_dev_sign_in())
+    SignInOptions::new(
+        config.google.is_some(),
+        config.allows_dev_sign_in(),
+        &config.public_url,
+    )
 }
 
 /// Where a fresh sign-in lands: the one-time explainer first, then `next`.

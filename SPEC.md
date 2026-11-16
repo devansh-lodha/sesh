@@ -104,6 +104,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S84 | Search and the Show menu are on the board whenever it holds anything, however little, and an empty board offers only Post. | http_flows::search_appears_once_the_board_holds_anything |
 | S85 | A Show menu beside search offers All, Live, Today, Later, and Asked for, with All by default. Each choice shows how many it holds, the button names the current one, Today means live seshes and those starting later today, Later means upcoming seshes after today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
 | S86 | On a wide screen, the edge between the list and the pane is a named separator that the keyboard can reach, so the list can be resized. | http_flows::the_list_beside_the_pane_has_a_resize_handle |
+| S87 | A shared link previews in chat apps as Sesh's own card, with its name, one line on what Sesh is, and its icon, never a sesh's line, place, or people. | http_flows::shared_sesh_link_opened_signed_out_previews_only_seshs_card |
 
 ## Measured by hand, not yet a statement
 

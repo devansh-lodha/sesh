@@ -2292,3 +2292,36 @@ async fn the_list_beside_the_pane_has_a_resize_handle() {
         "the edge is named and can be reached with the keyboard, so the arrow keys work too"
     );
 }
+
+#[tokio::test]
+async fn shared_sesh_link_opened_signed_out_previews_only_seshs_card() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let host = app.cookie("host@iitgn.ac.in", "Kabir");
+    let id = app.post_live_sesh(&host, "Origami+cranes", 3).await;
+
+    // Act
+    let shared = app.get(&format!("/sesh/{id}"), None).await;
+    let landing = support::location(&shared);
+    let page = support::body_text(app.get(&landing, None).await).await;
+
+    // Assert
+    assert!(
+        landing.starts_with("/signin"),
+        "a link opened without signing in lands on sign-in, which is all a chat app's preview fetcher sees"
+    );
+    for tag in [
+        r#"<meta property="og:title" content="Sesh">"#,
+        r#"<meta property="og:description" content="See what people at IITGN are up to right now, and walk over to join.">"#,
+        r#"<meta property="og:image" content="http://localhost/assets/icon-maskable-512.png">"#,
+    ] {
+        assert!(
+            page.contains(tag),
+            "the preview card carries {tag}, with the icon at a full address as chat apps need"
+        );
+    }
+    assert!(
+        !page.contains("Origami") && !page.contains("AB 7/103") && !page.contains("Kabir"),
+        "the preview never shows the sesh's line, place, or host"
+    );
+}

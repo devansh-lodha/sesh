@@ -396,3 +396,11 @@ In the user sessions, Abhinav looked for search on a board of four items and fou
 
 The choices narrow by time, never by topic or by person. A topic filter works only if every host files a sesh under a category first, which is the form entry 8 refused: one free-text line that asks nobody to label what they know. Time sorts nobody into a circle, so the board stays one board for every account (entry 2). The case against is one more control on a calm board. It loses because the menu is a single button that names its choice and starts at All, and an empty board shows neither search nor the menu.
 
+### 57. A shared link previews as Sesh's own card
+
+Instead of a bare link, or a preview of the sesh itself.
+
+Share passes a sesh into a person's own groups, mostly WhatsApp, where a bare link looks unfinished and is easy to scroll past. Chat apps build a preview from tags on the page, so the sign-in page, which is where any link lands for someone not signed in, now carries Sesh's name, the line on what it is, and its icon.
+
+The card never shows the sesh. The app that builds a preview fetches the link without signing in, and a card with the sesh's line, place, or host would show it to everyone in the group, IITGN or not, while the board is for signed-in IITGN accounts only (entry 2). The case against is that a generic card says less about the sesh. It loses because the text the person shares carries the line, by their own choice, and the card only has to say what Sesh is.
+

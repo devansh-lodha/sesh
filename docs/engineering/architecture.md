@@ -43,7 +43,7 @@ src/
 ├── views.rs
 └── views/
     ├── assets.rs          Compiled-in assets and their content-hash version
-    ├── layout.rs          Page shell, back and sheet chrome, where a page opens on a wide screen, notices, confirm sheet, escaping, icons, shared components
+    ├── layout.rs          Page shell, back and sheet chrome, where a page opens on a wide screen, link preview tags, notices, confirm sheet, escaping, icons, shared components
     ├── auth.rs            Sign-in and How Sesh works
     ├── board.rs           The board: urgent item, live, upcoming, asks, search when busy
     ├── post.rs            Post sheet in Host and Ask modes, keeping values after an error

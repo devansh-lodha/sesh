@@ -46,7 +46,7 @@ The live board lives in the server's memory. Nothing about a sesh, seat, maybe, 
 - Google profile photo. The person's own browser loads it from Google to show them which account they are signed in with. Nobody else sees it.
 - The feedback sheet. A note goes to the team's sheet with no name or account attached, through a web app that accepts only requests carrying a secret shared with the server.
 - Google Calendar and Outlook links. Tapping one opens that provider with the sesh's line, time, and place filled in. Nothing is sent unless the person taps.
-- Share. The phone's share sheet sends a short text and link wherever the person chooses.
+- Share. The phone's share sheet sends a short text and link wherever the person chooses. A chat app that previews the link fetches it without signing in, so its card shows only Sesh's name, one line, and icon, never the sesh.
 
 ## Never collected
 

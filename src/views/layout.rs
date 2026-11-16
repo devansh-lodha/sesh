@@ -176,6 +176,8 @@ pub struct Page<'a> {
     pub wide: Wide,
     /// Page content as trusted HTML.
     pub body: &'a str,
+    /// The public address, when the page carries the tags chat apps read to preview a link.
+    pub link_preview: Option<&'a str>,
 }
 
 impl<'a> Page<'a> {
@@ -196,6 +198,17 @@ impl<'a> Page<'a> {
             main_class: "",
             wide: Wide::Alone,
             body,
+            link_preview: None,
+        }
+    }
+
+    /// Adds the tags chat apps read to preview a shared link, with the icon under
+    /// `public_url`, since previews need a full address.
+    #[must_use]
+    pub const fn with_link_preview(self, public_url: &'a str) -> Self {
+        Self {
+            link_preview: Some(public_url),
+            ..self
         }
     }
 
@@ -339,6 +352,27 @@ pub fn confirmed_action(action: &str, label: &str, question: &str, button_class:
     )
 }
 
+/// What Sesh is, in one line: the lead on sign-in and the text of a shared link's preview.
+pub const TAGLINE: &str = "See what people at IITGN are up to right now, and walk over to join.";
+
+/// The tags chat apps read to preview a shared link. They fetch the page without signing in,
+/// so the card holds only Sesh's own name, line, and icon, never anything from a sesh.
+fn render_link_preview(public_url: &str) -> String {
+    let image = escape_html(&format!("{public_url}/assets/icon-maskable-512.png"));
+    format!(
+        r#"<meta name="description" content="{TAGLINE}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sesh">
+<meta property="og:title" content="Sesh">
+<meta property="og:description" content="{TAGLINE}">
+<meta property="og:image" content="{image}">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta name="twitter:card" content="summary">
+"#
+    )
+}
+
 /// Renders a complete HTML5 document.
 #[must_use]
 pub fn render_page(page: &Page<'_>) -> String {
@@ -368,6 +402,9 @@ pub fn render_page(page: &Page<'_>) -> String {
     } else {
         format!("{title} - Sesh")
     };
+    let preview = page
+        .link_preview
+        .map_or_else(String::new, render_link_preview);
 
     format!(
         r#"<!DOCTYPE html>
@@ -381,7 +418,7 @@ pub fn render_page(page: &Page<'_>) -> String {
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sesh">
 <title>{document_title}</title>
-<link rel="manifest" href="/manifest.webmanifest">
+{preview}<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/assets/icon.svg?v={version}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/app.css?v={version}">
