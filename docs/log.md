@@ -52,15 +52,14 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - From those sessions, three pull requests:
   - #45: How Sesh works covers the features people missed (S81, decision 55), a fourth sesh says the limit and how to make room (S82), and You is titled with the display name (S83).
   - #46: search and a Show menu that narrows the board by time (S84, S85, decision 56), and a list beside the pane that can be resized (S86). In review, search and the menu now stay off an empty board, Later replaces Later this week since seshes run up to 7 days ahead, and S86 claims only the separator its test checks. Dragging, the arrow keys, and the double click were checked by hand.
-  - #47: USERS.md says what changed for each person and what we declined, with reasons. Checked against merge and deploy times: #34 to #36 and #40 merged at 6:46 PM on 15 Nov and were live by 6:53 PM. Arjun's session is logged at 4:00 PM that day, yet used asks, Add to calendar, and calendar sync, so its time is being confirmed. Entries crediting changes that were live before a session now say so.
+  - #47: USERS.md says what changed for each person and what we declined, with reasons. Checked against merge and deploy times: #34 to #36 and #40 merged at 6:46 PM on 15 Nov and were live by 6:53 PM. Arjun's session was logged at 4:00 PM that day, yet used asks and calendar sync. Anurag confirmed it came after they went live, and USERS.md now says so. Entries crediting changes that were live before a session now say so.
 - #48: Anurag's new logo, an S whose tail stops short of a dot, refined in review to a heavier stroke and a wider gap so it still reads at 16px. Shared links now preview in chat apps as Sesh's own card (S87, decision 57).
+- The comment on the code limit claimed a guesser's odds stay under 1%. For 10 seconds after each change the previous code also works, so a guesser who times every try into those windows reaches 1 in 90. The comment now says so.
 - A recount of the survey export found two rounding slips: 33 of 52 is 63%, not 64%, and 47 of 55 is 85%, not 86%. Corrected in #47; older decision entries keep their figures.
 
 ## Open threads
 
 - After the #42 deploy: open Sesh once on the device that turned calendar sync on, so its link moves to the account, then check that a second device shows sync on.
 - Refine [reasoning/theory.md](reasoning/theory.md) from the reference in #43.
-- USERS.md: confirm the time of Arjun's session.
-- 16 Nov: the CS 437 acceptance run includes a timed feature request from outside the team, handled with the new-feature skill.
 - After the presentation: the calendar sync limits listed on 16 Nov.
 - After 17 Nov: hand Sesh over to InsIIT ([engineering/operations.md](engineering/operations.md)), and decide whether any notices should go through InsIIT's push.
