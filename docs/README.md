@@ -16,6 +16,10 @@ Each note answers one question. Read them in this order for the whole picture, o
 - [reasoning/decisions.md](reasoning/decisions.md): every product decision, what it replaced, and why, newest last.
 - [reasoning/limitations.md](reasoning/limitations.md): what Sesh does not solve, what we accept, and what would change our minds.
 
+## Reference: what the reasoning draws on
+
+- [reference/learning-and-technology.md](reference/learning-and-technology.md): what we know about learning, education, and technology, idea by idea, with an example, why it matters for a design like Sesh, and the questions it raises.
+
 ## Product: what it does
 
 - [product/behaviour.md](product/behaviour.md): the flows, rules and limits, lifecycle, notices, calendar, and screens.
@@ -44,4 +48,3 @@ At the top of the repo sit [SPEC.md](../SPEC.md) (the user and every checkable s
 - Change notes in the same pull request as the work they describe. Rename, split, merge, or delete notes whenever that keeps the set clean.
 - Product decisions go only in [reasoning/decisions.md](reasoning/decisions.md), appended and never edited.
 - Write every note to the writing rule in `.claude/rules/writing.md`.
-- A `reference/` folder will hold background material on learning and technology once it is compiled.
