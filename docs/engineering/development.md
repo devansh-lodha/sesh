@@ -31,6 +31,7 @@ CSS, JS, and icons are compiled into the binary, so restart the server after edi
 | `SESH_DEMO_SESHES=1` | Post three demo seshes at startup |
 | `SESH_DAILY_TOTALS_PATH` | Where daily totals are saved (default `logs/daily_totals.json`) |
 | `SESH_SNAPSHOT_PATH` | Where the live board waits across a restart (default `logs/board_snapshot.json`) |
+| `SESH_CALENDAR_LINKS_PATH` | Where calendar links are kept while people have calendar sync on (default `calendar_links.json` beside the daily totals) |
 | `SESH_FEEDBACK_URL` | The web app address of `deploy/feedback-sheet.gs` in the team's sheet (`https://` in production); unset hides the feedback box |
 | `SESH_FEEDBACK_SECRET` | The secret the feedback sheet checks before adding a note; set it to the same value in the sheet's script properties |
 | `PORT`, `HOST`, `--port` | Listen address (default `0.0.0.0:3000`) |

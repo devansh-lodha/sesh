@@ -1878,3 +1878,212 @@ fn an_ask_stays_on_the_board_for_exactly_seven_days() {
         "an ask leaves the board exactly 7 days after it was posted"
     );
 }
+
+#[test]
+fn saving_a_seat_that_overlaps_a_sesh_you_host_is_refused() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let me = support::person("Riya");
+    let other = support::person("Kabir");
+    let third = support::person("Meera");
+    let mine = now.plus_mins(60);
+    support::post(&mut board, &me, Some(mine), mine.plus_mins(60), 3, now)
+        .expect("my upcoming sesh posts");
+    let clashing = support::post(
+        &mut board,
+        &other,
+        Some(mine.plus_mins(30)),
+        mine.plus_mins(90),
+        3,
+        now,
+    )
+    .expect("someone else's sesh at the same time posts");
+    let later = support::post(
+        &mut board,
+        &third,
+        Some(mine.plus_mins(120)),
+        mine.plus_mins(180),
+        3,
+        now,
+    )
+    .expect("a later sesh posts");
+
+    // Act
+    let into_clash = support::join(&mut board, &me, clashing, now);
+    let into_later = support::join(&mut board, &me, later, now);
+
+    // Assert
+    assert!(
+        matches!(&into_clash, Err(err) if err.to_string().contains("you host a sesh at that time")),
+        "a host cannot also hold a seat at the time of their own sesh, got {into_clash:?}"
+    );
+    assert!(
+        into_later.is_ok(),
+        "a seat at a time the host is free stays allowed"
+    );
+}
+
+#[test]
+fn scheduling_or_moving_a_sesh_onto_your_seat_is_refused() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let me = support::person("Riya");
+    let other = support::person("Kabir");
+    let theirs_start = now.plus_mins(120);
+    let early = support::post(
+        &mut board,
+        &me,
+        Some(now.plus_mins(30)),
+        now.plus_mins(90),
+        3,
+        now,
+    )
+    .expect("my early sesh posts");
+    let theirs = support::post(
+        &mut board,
+        &other,
+        Some(theirs_start),
+        theirs_start.plus_mins(60),
+        3,
+        now,
+    )
+    .expect("their sesh posts");
+    support::join(&mut board, &me, theirs, now).expect("a seat at another time is allowed");
+
+    // Act
+    let clashing_post = support::post(
+        &mut board,
+        &me,
+        Some(theirs_start.plus_mins(30)),
+        theirs_start.plus_mins(90),
+        3,
+        now,
+    );
+    let longer = board.set_end_time(early, me.id, theirs_start.plus_mins(10), now);
+    let moved = board.reschedule_sesh(early, me.id, theirs_start, theirs_start.plus_mins(60), now);
+    let after_theirs = support::post(
+        &mut board,
+        &me,
+        Some(theirs_start.plus_mins(60)),
+        theirs_start.plus_mins(120),
+        3,
+        now,
+    );
+
+    // Assert
+    let refused_for_the_seat = |result: Result<String, String>| matches!(result, Err(message) if message.contains("seat in a sesh at that time"));
+    assert!(
+        refused_for_the_seat(
+            clashing_post
+                .map(|id| id.to_string())
+                .map_err(|err| err.to_string())
+        ),
+        "a sesh posted over the seat's time is refused"
+    );
+    assert!(
+        refused_for_the_seat(longer.map(|_| String::new()).map_err(|err| err.to_string())),
+        "extending a hosted sesh into the seat's time is refused"
+    );
+    assert!(
+        refused_for_the_seat(moved.map(|_| String::new()).map_err(|err| err.to_string())),
+        "moving a hosted sesh onto the seat's time is refused"
+    );
+    assert!(
+        after_theirs.is_ok(),
+        "a sesh that starts when the seat's sesh ends stays allowed"
+    );
+}
+
+#[test]
+fn saying_maybe_follows_the_one_place_rule_but_a_live_sesh_can_be_joined() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let me = support::person("Riya");
+    let other = support::person("Kabir");
+    let third = support::person("Meera");
+    let mine = now.plus_mins(60);
+    support::post(&mut board, &me, Some(mine), mine.plus_mins(60), 3, now)
+        .expect("my upcoming sesh posts");
+    let clashing = support::post(
+        &mut board,
+        &other,
+        Some(mine.plus_mins(30)),
+        mine.plus_mins(90),
+        3,
+        now,
+    )
+    .expect("an upcoming sesh at the same time posts");
+    let live_all_evening = support::post(&mut board, &third, None, now.plus_mins(180), 3, now)
+        .expect("a live sesh that runs past my start posts");
+
+    // Act
+    let maybe = board.say_maybe(clashing, me.id, now);
+    let joined_live = support::join(&mut board, &me, live_all_evening, now);
+
+    // Assert
+    assert!(
+        matches!(&maybe, Err(err) if err.to_string().contains("you host a sesh at that time")),
+        "a maybe says the person might come, so it follows the same rule as a seat"
+    );
+    assert!(
+        joined_live.is_ok(),
+        "a live sesh is for now, so its seat never clashes with a sesh the person hosts later"
+    );
+}
+
+#[test]
+fn another_hosts_new_time_frees_a_seat_that_clashes_with_your_own_sesh() {
+    // Arrange
+    let mut board = BoardState::new(TEST_SECRET);
+    let now = Timestamp::from_secs(MINUTE_START);
+    let asha = support::person("Asha");
+    let kabir = support::person("Kabir");
+    let zoya = support::person("Zoya");
+    let hers = now.plus_mins(120);
+    support::post(&mut board, &asha, Some(hers), hers.plus_mins(60), 3, now)
+        .expect("Asha's upcoming sesh posts");
+    let his = support::post(
+        &mut board,
+        &kabir,
+        Some(now.plus_mins(30)),
+        now.plus_mins(90),
+        3,
+        now,
+    )
+    .expect("Kabir's earlier sesh posts");
+    support::join(&mut board, &asha, his, now).expect("a seat before her own sesh is allowed");
+
+    // Act
+    let stretched = board.set_end_time(his, kabir.id, now.plus_mins(150), now);
+    let seat_after_stretch = board.seat_held_by(asha.id).map(|(sesh, _)| sesh.id);
+    let told = board
+        .notices_for(asha.id)
+        .iter()
+        .any(|notice| notice.body.contains("overlaps a sesh you host"));
+    let live = support::post(&mut board, &zoya, None, now.plus_mins(200), 3, now)
+        .expect("a live sesh posts");
+    support::join(&mut board, &asha, live, now).expect("a live seat never clashes");
+    board
+        .extend_sesh(live, zoya.id, 30, now)
+        .expect("the live host extends");
+    let seat_after_live_extend = board.seat_held_by(asha.id).map(|(sesh, _)| sesh.id);
+
+    // Assert
+    assert!(
+        stretched.is_ok(),
+        "a guest never blocks the host from changing their own sesh"
+    );
+    assert_eq!(
+        seat_after_stretch, None,
+        "the seat whose new time overlaps Asha's own sesh is freed"
+    );
+    assert!(told, "and Asha is told why her seat went");
+    assert_eq!(
+        seat_after_live_extend,
+        Some(live),
+        "stretching a live sesh frees nobody, since its seats are for now"
+    );
+}

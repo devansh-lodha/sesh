@@ -9,16 +9,17 @@ use crate::views::layout::{encode_query_value, escape_html, icon};
 /// Longest content line before folding, in bytes (RFC 5545 section 3.1).
 const MAX_LINE_BYTES: usize = 75;
 
-/// Whether Google Calendar sync is offered on this server and on for this device.
+/// Whether Google Calendar sync is offered on this server and on for the person's account.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CalendarSync {
     /// The server has no Google client, so sync is not offered.
     #[default]
     Unavailable,
-    /// Offered, but not turned on for this device.
+    /// Offered, but not turned on.
     Off,
-    /// On for this device: the person's seshes appear in their Sesh calendar.
+    /// On for the person's account: their seshes appear in their Sesh calendar, whichever
+    /// device they use.
     On,
 }
 

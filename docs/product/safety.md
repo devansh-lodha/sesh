@@ -18,7 +18,7 @@ How Sesh can be misused, and how it responds. Sesh asks people to walk up to str
 
 - Someone wants to know who is hosting or attending. Public cards show no names or photos. First names and how to find the host are shared only between a host and the people holding seats, and notices never name anyone.
 - Someone wants to track where a person is. Sesh never reads location and shows no map. Places are typed words, a scheduled place is only a plan until check-in, and nothing records who met whom, not even the calendar entries Sesh writes for people who turn that on.
-- Someone looks at a shared or borrowed phone. Sesh keeps no history on the device, and signing out clears the remembered name, photo address, and calendar permission.
+- Someone looks at a shared or borrowed phone. Sesh keeps no history on the device, and signing out clears the remembered name and photo address. The calendar permission lives on the server, never on a device, so a borrowed phone never holds it.
 
 ## Where and when people meet
 

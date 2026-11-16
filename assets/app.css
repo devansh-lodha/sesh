@@ -23,6 +23,7 @@
   --separator-strong: rgba(60, 60, 67, 0.36);
 
   --tint: #16773e;
+  --tint-text: #11602f;
   --tint-ink: #ffffff;
   --tint-pressed: #11602f;
   --tint-soft: rgba(22, 119, 62, 0.12);
@@ -85,6 +86,7 @@
   --separator: rgba(84, 84, 88, 0.6);
   --separator-strong: rgba(120, 120, 128, 0.7);
   --tint: #3ccf7f;
+  --tint-text: #3ccf7f;
   --tint-ink: #04170b;
   --tint-pressed: #34b56f;
   --tint-soft: rgba(60, 207, 127, 0.16);
@@ -314,6 +316,7 @@ time {
 .chrome-back .edge-top {
   height: calc(var(--safe-top) + 60px);
   padding-top: calc(var(--safe-top) + 8px);
+  padding-inline: 64px;
   padding-bottom: 8px;
 }
 
@@ -322,6 +325,15 @@ time {
   opacity: 1;
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* While the large title is still in view, only the status bar area frosts, so the title
+   never sits under a blur. Without a status bar inset, as on computers, nothing shows. The
+   full strip, with the page name, follows once the large title has scrolled away. */
+[data-scroll="edge"] .edge-top {
+  height: var(--safe-top);
+  padding: 0;
+  box-shadow: none;
 }
 
 .edge-title {
@@ -665,6 +677,7 @@ time {
   text-align: right;
   overflow-wrap: break-word;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .row-value-sub {
@@ -756,7 +769,8 @@ time {
 }
 
 .row-summary .row-value {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--label-2);
 }
 
@@ -787,10 +801,16 @@ time {
   padding: 0;
 }
 
-.disclosure-body input:not([type="time"]) {
+.disclosure-body input:not([type="time"]),
+.disclosure-body .field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]):not(.stepper-value) {
   border-radius: 12px;
   background: var(--fill);
   padding: 0 12px;
+}
+
+/* Filled text boxes show a ring where typing goes; plain list fields tint their label. */
+.disclosure-body .field input:not([type="radio"]):not([type="checkbox"]):not([type="time"]):not([type="datetime-local"]):not(.stepper-value):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--tint);
 }
 
 .disclosure-body .footnote {
@@ -838,6 +858,10 @@ time {
 
 .section-note {
   margin: 0;
+}
+
+.list + .section-note {
+  margin: 8px 16px 0;
 }
 
 .live-dot {
@@ -927,6 +951,7 @@ time {
 }
 
 .callout a {
+  color: var(--tint-text);
   font-weight: 600;
 }
 
@@ -975,6 +1000,11 @@ time {
   padding: 12px 16px 4px;
 }
 
+/* A hint closing a field keeps clear of the card's rounded edge. */
+.field > .field-hint:last-child {
+  padding-bottom: 8px;
+}
+
 .field-head {
   display: flex;
   align-items: baseline;
@@ -1015,6 +1045,7 @@ input[type="datetime-local"] {
   appearance: none;
   justify-self: start;
   min-width: 8rem;
+  max-width: 100%;
   min-height: 44px;
   padding: 0 14px;
   border: 0;
@@ -1191,6 +1222,7 @@ input::-webkit-date-and-time-value {
   justify-content: center;
   min-height: 44px;
   padding: 0 6px;
+  white-space: nowrap;
   border-radius: 999px;
   color: var(--label);
   font-size: 0.9375rem;
@@ -1203,6 +1235,18 @@ input::-webkit-date-and-time-value {
 .segment-input:checked + .segment {
   background: var(--thumb);
   box-shadow: var(--shadow-thumb);
+}
+
+/* Four end times share one row, so on a phone they shrink rather than break mid-time. */
+[data-until-options] .segment {
+  padding: 0 2px;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 360px) {
+  [data-until-options] .segment {
+    font-size: 0.8125rem;
+  }
 }
 
 /* The Host and Ask switch: links styled as a segmented control. */
@@ -1476,6 +1520,11 @@ input::-webkit-date-and-time-value {
   font-size: 0.9375rem;
 }
 
+/* The check-in button keeps the same gap below the badge as sections keep between them. */
+.badge + .button {
+  margin-top: 8px;
+}
+
 .badge {
   --badge-ink: #ffffff;
   --badge-ink-2: rgba(255, 255, 255, 0.84);
@@ -1508,10 +1557,12 @@ input::-webkit-date-and-time-value {
 
 .badge-title {
   font-size: 2.125rem;
+  font-size: clamp(1.625rem, 0.75rem + 5vw, 2.125rem);
   line-height: 1.15;
   font-weight: 800;
   overflow-wrap: break-word;
-  overflow-wrap: anywhere;
+  -webkit-hyphens: auto;
+  hyphens: auto;
 }
 
 .badge-place {
@@ -1521,6 +1572,7 @@ input::-webkit-date-and-time-value {
   font-weight: 600;
   overflow-wrap: break-word;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .badge-status {
@@ -1825,6 +1877,11 @@ input::-webkit-date-and-time-value {
   pointer-events: none;
 }
 
+.chrome-back .notices,
+.chrome-sheet .notices {
+  top: calc(var(--safe-top) + 60px);
+}
+
 .notice {
   display: flex;
   align-items: center;
@@ -1978,6 +2035,13 @@ input::-webkit-date-and-time-value {
   margin-top: 14px;
 }
 
+/* On a narrow phone a long action stacks instead of breaking across two lines. */
+@media (max-width: 400px) {
+  .confirm-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 .confirm-actions .button {
   min-height: 48px;
   padding-inline: 12px;
@@ -2031,6 +2095,7 @@ input::-webkit-date-and-time-value {
   }
 
   .segmented::before,
+  .edge-top,
   .edge-title,
   .notice {
     transition: none;
@@ -2123,6 +2188,7 @@ input::-webkit-date-and-time-value {
 }
 
 .pilot-pill {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -2130,7 +2196,7 @@ input::-webkit-date-and-time-value {
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--tint-soft);
-  color: var(--tint);
+  color: var(--tint-text);
   font-size: 0.8125rem;
   font-weight: 600;
   text-decoration: none;
@@ -2161,17 +2227,6 @@ input::-webkit-date-and-time-value {
 }
 
 /* The dot pairs with the button's accessible name, so colour is not the only signal. */
-.you-dot {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--tint);
-  box-shadow: 0 0 0 2px var(--canvas);
-}
-
 .profile-head {
   display: flex;
   align-items: center;
@@ -2204,9 +2259,16 @@ input::-webkit-date-and-time-value {
   font-weight: 700;
 }
 
+/* The pill keeps its look but gets a full 44-point target. */
+.pilot-pill::before {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
+}
+
 .name-input {
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   padding: 2px 0;
   border: 0;
   background: none;
@@ -2214,6 +2276,10 @@ input::-webkit-date-and-time-value {
   font-size: 1.0625rem;
   font-weight: 600;
   outline: none;
+}
+
+.name-input:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--tint);
 }
 
 .calendar-choices {
@@ -2530,16 +2596,6 @@ dialog.desk-sheet .notices {
     font-size: 1.25rem;
   }
 
-  /* The pill keeps its look but gets a full 44-point target. */
-  .board-head .pilot-pill {
-    position: relative;
-  }
-
-  .board-head .pilot-pill::before {
-    content: "";
-    position: absolute;
-    inset: -7px 0;
-  }
 
   .toolbar-search {
     display: block;
@@ -2615,6 +2671,8 @@ dialog.desk-sheet .notices {
     box-shadow: inset 0.5px 0 0 var(--separator);
   }
 
+  /* Content fades out under the floating buttons as the pane scrolls, as at the top of an iOS
+     screen, so a banner never shows through the glass at full strength. */
   .pane-bar {
     position: sticky;
     z-index: 2;
@@ -2624,7 +2682,8 @@ dialog.desk-sheet .notices {
     justify-content: space-between;
     max-width: 46rem;
     margin: 0 auto;
-    padding: 12px 24px 0;
+    padding: 12px 24px 8px;
+    background: linear-gradient(var(--canvas) 55%, transparent);
     pointer-events: none;
   }
 
@@ -2641,7 +2700,7 @@ dialog.desk-sheet .notices {
   .pane-content {
     max-width: 46rem;
     margin: 0 auto;
-    padding: 12px 24px 48px;
+    padding: 4px 24px 48px;
   }
 
   /* Focus moves to the picked item's heading for keyboards and screen readers; a heading is

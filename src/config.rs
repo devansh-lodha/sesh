@@ -111,6 +111,9 @@ pub struct AppConfig {
     pub daily_totals_path: Option<PathBuf>,
     /// Where the live board waits across a restart; `None` starts empty every time.
     pub board_snapshot_path: Option<PathBuf>,
+    /// Where the calendar links of people with Google Calendar sync on are kept; `None` keeps
+    /// them in memory only, so sync turns off at every restart.
+    pub calendar_links_path: Option<PathBuf>,
     /// Where pilot feedback notes are sent, such as a Google Sheet's Apps Script web app;
     /// `None` hides the feedback box.
     pub feedback_url: Option<String>,
@@ -200,6 +203,15 @@ impl AppConfig {
             env::var("SESH_SNAPSHOT_PATH")
                 .map_or_else(|_| PathBuf::from("logs/board_snapshot.json"), PathBuf::from),
         );
+        // Beside the daily totals unless set, so a server needs no new setting for it.
+        let calendar_links_path = env::var("SESH_CALENDAR_LINKS_PATH").map_or_else(
+            |_| {
+                daily_totals_path
+                    .as_deref()
+                    .map(|totals| totals.with_file_name("calendar_links.json"))
+            },
+            |path| Some(PathBuf::from(path)),
+        );
         let feedback_url = match (env_value("SESH_FEEDBACK_URL"), mode) {
             (Some(url), RunMode::Production) if !url.starts_with("https://") => {
                 return Err(ConfigError::InsecureFeedbackUrl);
@@ -216,6 +228,7 @@ impl AppConfig {
             seed_demo_seshes: env_flag("SESH_DEMO_SESHES"),
             daily_totals_path,
             board_snapshot_path,
+            calendar_links_path,
             feedback_url,
             feedback_secret: env_value("SESH_FEEDBACK_SECRET"),
         })
@@ -234,6 +247,7 @@ impl AppConfig {
             seed_demo_seshes: false,
             daily_totals_path: None,
             board_snapshot_path: None,
+            calendar_links_path: None,
             feedback_url: None,
             feedback_secret: None,
         }

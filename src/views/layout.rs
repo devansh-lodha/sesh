@@ -55,7 +55,7 @@ pub struct PageContext<'a> {
     pub theme: Theme,
     /// Optional Google profile photo URL for the signed-in person.
     pub avatar_url: Option<&'a str>,
-    /// Whether Google Calendar sync is offered here and on for this device.
+    /// Whether Google Calendar sync is offered here and on for the person's account.
     pub calendar: CalendarSync,
 }
 
@@ -290,6 +290,16 @@ pub fn time_tag(at: Timestamp) -> String {
     )
 }
 
+/// Reads a sesh's day mid-sentence: "today", "tomorrow", or "on Wed".
+#[must_use]
+pub fn day_phrase(at: Timestamp, now: Timestamp) -> String {
+    let label = at.format_ist_day(now);
+    match label.as_str() {
+        "Today" | "Tomorrow" => label.to_lowercase(),
+        _ => format!("on {label}"),
+    }
+}
+
 /// Renders the seat count for a board row.
 ///
 /// It says how many more can join right now, that the sesh is full, or, for an upcoming
@@ -481,10 +491,10 @@ fn render_notices(notices: &[Notice]) -> String {
     html
 }
 
-/// Renders a page for failures that have no better screen to land on. The status code is
-/// for the browser; people see a plain heading and a way back.
+/// Renders a page for failures that have no better screen to land on, in the appearance the
+/// browser chose. The status code is for the browser; people see a plain heading and a way back.
 #[must_use]
-pub fn render_error_page(status: StatusCode, message: &str) -> String {
+pub fn render_error_page(status: StatusCode, message: &str, theme: Theme) -> String {
     let heading = match status.as_u16() {
         404 => "Page not found",
         403 => "You can't do that",
@@ -498,7 +508,7 @@ pub fn render_error_page(status: StatusCode, message: &str) -> String {
 </section>"#,
         escape_html(&sentence_case(message))
     );
-    let ctx = PageContext::new(Timestamp::now(), 0, &[]);
+    let ctx = PageContext::new(Timestamp::now(), 0, &[]).with_theme(theme);
     render_page(
         &Page::new(heading, Chrome::Hidden, Live::Off, ctx, &body).with_main_class("main-narrow"),
     )

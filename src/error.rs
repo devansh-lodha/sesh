@@ -4,6 +4,8 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use thiserror::Error;
 
+use crate::views::layout::Theme;
+
 /// Domain and HTTP error variants for Sesh.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -55,7 +57,10 @@ impl IntoResponse for AppError {
         } else {
             tracing::debug!(status = %status.as_u16(), error = %self, "request rejected");
         }
-        let body = crate::views::layout::render_error_page(status, &self.to_string());
+        // Handler errors carry no request, so this rare page keeps the dark start. Missing pages
+        // and refused posts know the browser's choice and render in it.
+        let body =
+            crate::views::layout::render_error_page(status, &self.to_string(), Theme::default());
         (status, Html(body)).into_response()
     }
 }

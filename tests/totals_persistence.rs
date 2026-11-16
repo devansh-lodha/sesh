@@ -1,8 +1,10 @@
-//! Daily totals persistence: saved atomically, and an unreadable file is kept, never overwritten.
+//! What outlives a restart on disk: daily totals saved atomically, an unreadable file kept and
+//! never overwritten, and calendar links kept in a file only the server can read.
 
 use std::path::PathBuf;
 
 use sesh::domain::{Description, FirstName, Place, PostSeshInput, SeatCapacity, Timestamp, UserId};
+use sesh::http::google_calendar::CalendarLink;
 use sesh::{AppConfig, AppState, state};
 
 /// Shared test helpers; inside a test-only module so they may use `expect`.
@@ -106,5 +108,93 @@ async fn persisted_totals_round_trip_through_disk() {
     assert!(
         !path.with_extension("json.tmp").exists(),
         "the temporary file is renamed into place, never left behind"
+    );
+}
+
+#[tokio::test]
+async fn calendar_links_are_saved_privately_and_read_back_after_a_restart() {
+    // Arrange
+    let scratch = support::ScratchDir::new("calendar-links");
+    let path = scratch.path().join("calendar_links.json");
+    let mut config = AppConfig::for_testing();
+    config.calendar_links_path = Some(path.clone());
+    let secret = config.hmac_secret;
+    let app_state = AppState::new(config);
+    let link = CalendarLink::new(
+        UserId::from_verified_subject("asha@iitgn.ac.in", &secret),
+        String::from("cal-1@group.calendar.google.com"),
+        String::from("1//refresh-token"),
+    );
+
+    // Act
+    app_state.set_calendar_link(link.clone());
+    app_state.persist_calendar_links().await;
+    let read_back = state::load_calendar_links(&path)
+        .await
+        .expect("the saved links are readable");
+
+    // Assert
+    assert_eq!(
+        read_back,
+        vec![link],
+        "a link saved before a restart comes back after it"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let mode = std::fs::metadata(&path)
+            .expect("the links file exists")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "only the server's own user can read the refresh tokens in the file"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_calendar_links_file_is_never_overwritten() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // Arrange
+    let scratch = support::ScratchDir::new("calendar-links-unreadable");
+    let path = scratch.path().join("calendar_links.json");
+    let original = br#"[{"user_id":"00","calendar_id":"kept","refresh_token":"kept"}]"#;
+    std::fs::write(&path, original).expect("write the links file");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000))
+        .expect("make the file unreadable");
+    let mut config = AppConfig::for_testing();
+    config.calendar_links_path = Some(path.clone());
+    let secret = config.hmac_secret;
+    let app_state = AppState::new(config);
+
+    // Act
+    let loaded = state::load_calendar_links(&path).await;
+    if loaded.is_err() {
+        app_state.refuse_calendar_link_saves();
+    }
+    app_state.set_calendar_link(CalendarLink::new(
+        UserId::from_verified_subject("new@iitgn.ac.in", &secret),
+        String::from("cal-new"),
+        String::from("refresh-new"),
+    ));
+    app_state.persist_calendar_links().await;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .expect("make the file readable again");
+    let on_disk = std::fs::read(&path).expect("read the links file back");
+
+    // Assert
+    assert!(
+        loaded.is_err(),
+        "a file the server cannot read is reported, not taken as empty"
+    );
+    assert_eq!(
+        on_disk.as_slice(),
+        original.as_slice(),
+        "every link in a file the server could not read survives, untouched"
     );
 }

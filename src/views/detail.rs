@@ -32,6 +32,11 @@ pub enum JoinState<'a> {
         /// The sesh they are hosting.
         hosted: &'a Sesh,
     },
+    /// The viewer hosts a sesh whose time overlaps this one, so they cannot hold a seat here.
+    HostingThen {
+        /// The sesh they host at that time.
+        hosted: &'a Sesh,
+    },
 }
 
 /// Where the viewer stands on saying maybe to this sesh.
@@ -172,8 +177,18 @@ fn seat_summary(sesh: &Sesh) -> String {
         }
         dots.push_str("</span>");
     }
+    // Before check-in, only some seats can be saved; saying both numbers keeps the page in
+    // step with the board, which counts the seats that can be saved now.
+    let now_free = sesh.seats_free_now();
     let words = if free == 0 {
         String::from("Full")
+    } else if now_free == 0 {
+        format!("Room for {free} at check-in")
+    } else if now_free < free {
+        format!(
+            "Room for {now_free} now, {} at check-in",
+            free.saturating_sub(now_free)
+        )
     } else {
         format!("Room for {free} more")
     };
@@ -253,6 +268,11 @@ fn render_action(view: &DetailView<'_>) -> String {
         ),
         JoinState::HostingLive { hosted } => format!(
             r#"<p class="callout">You're hosting <a href="/sesh/{}/host">{}</a> right now. End it to join another sesh.</p>{calendar}"#,
+            hosted.id,
+            escape_html(hosted.description.as_str())
+        ),
+        JoinState::HostingThen { hosted } => format!(
+            r#"<p class="callout">You host <a href="/sesh/{}/host">{}</a> at that time, so you can't save a seat here.</p>{calendar}"#,
             hosted.id,
             escape_html(hosted.description.as_str())
         ),

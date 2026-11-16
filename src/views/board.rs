@@ -89,7 +89,7 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         } else {
             let _ = write!(
                 html,
-                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where. People nearby can walk over and join.</p><p class="secondary">Seshes show up here as soon as someone posts. To see how joining works, ask a friend to post one.</p><a class="button button-prominent" href="/post">Post a sesh</a></section>"#,
+                r#"<section class="empty empty-hero"><span class="empty-icon">{}</span><p class="empty-title">Nothing on right now</p><p class="secondary">Post what you're up to and where, and people nearby can walk over and join. To see how joining works, ask a friend to post one.</p></section>"#,
                 icon("now")
             );
         }
@@ -157,8 +157,9 @@ fn render_pane(html: &mut String) {
     );
 }
 
-/// The way into You: the viewer's photo when Google gave one, with a dot while they host
-/// or hold a seat, since You lists those.
+/// The way into You: the viewer's photo when Google gave one. It carries no dot or badge:
+/// a dot reads as something waiting for attention, and the activity at the top of the board
+/// already shows what the person hosts or holds.
 fn render_you_button(view: &BoardView<'_>) -> String {
     let face = view.ctx.avatar_url.map_or_else(
         || icon("person"),
@@ -169,15 +170,7 @@ fn render_you_button(view: &BoardView<'_>) -> String {
             )
         },
     );
-    let (dot, label) = if !view.hosted.is_empty() || view.held.is_some() {
-        (
-            r#"<span class="you-dot" aria-hidden="true"></span>"#,
-            "You, something active",
-        )
-    } else {
-        ("", "You")
-    };
-    format!(r#"<a class="you-button glass" href="/you" aria-label="{label}">{face}{dot}</a>"#)
+    format!(r#"<a class="you-button glass" href="/you" aria-label="You">{face}</a>"#)
 }
 
 /// The one thing that needs the viewer most right now, shaped like a Live Activity.
@@ -211,6 +204,20 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
                 "bell",
                 title,
                 sub,
+            ));
+        }
+    }
+
+    // Checking in is the most urgent thing a host can do, so it comes before a seat they hold
+    // somewhere else.
+    for &sesh in view.hosted {
+        if sesh.can_check_in(now) {
+            return Some(capsule(
+                "activity-live",
+                format!("/sesh/{}/checkin", sesh.id),
+                "check",
+                String::from("Time to check in"),
+                escape_html(sesh.description.as_str()),
             ));
         }
     }
@@ -266,15 +273,6 @@ fn render_activity(view: &BoardView<'_>, now: Timestamp) -> Option<String> {
                 "now",
                 format!("Hosting {desc}"),
                 sub,
-            ));
-        }
-        if sesh.can_check_in(now) {
-            return Some(capsule(
-                "activity-live",
-                format!("/sesh/{}/checkin", sesh.id),
-                "check",
-                String::from("Time to check in"),
-                desc,
             ));
         }
     }

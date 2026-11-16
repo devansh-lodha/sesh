@@ -15,6 +15,8 @@
   var lastInteraction = 0;
   var hiddenSince = 0;
   var scrollState = "";
+  // Bottom of the top strip at its full height, in viewport pixels.
+  var edgeBottom = 0;
   var wakeLock = null;
   var wakeLockPending = false;
   var pendingConfirm = null;
@@ -308,9 +310,36 @@
       });
   }
 
+  // A live refresh keeps the row the person is reading where it was on screen, so a sesh
+  // posted above it does not push the list down under their eyes.
   function swap(html) {
     var doc = parsePage(html);
-    if (doc) swapDoc(doc);
+    if (!doc) return;
+    var anchor = readingAnchor();
+    swapDoc(doc);
+    if (anchor) keepAnchor(anchor);
+  }
+
+  function readingAnchor() {
+    if (window.scrollY < 1) return null;
+    var edge = document.querySelector(".edge-top");
+    var top = edge ? edge.getBoundingClientRect().bottom : 0;
+    var rows = document.querySelectorAll("#main li > a[href]");
+    for (var i = 0; i < rows.length; i++) {
+      var box = rows[i].getBoundingClientRect();
+      if (box.bottom > top) return { href: rows[i].getAttribute("href"), top: box.top };
+    }
+    return null;
+  }
+
+  function keepAnchor(anchor) {
+    var rows = document.querySelectorAll("#main li > a[href]");
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute("href") !== anchor.href) continue;
+      var shift = rows[i].getBoundingClientRect().top - anchor.top;
+      if (shift) window.scrollTo(0, window.scrollY + shift);
+      return;
+    }
   }
 
   function swapDoc(doc) {
@@ -910,9 +939,22 @@
   }
 
   // The large title scrolls away under a bar that shows the page name, as on iOS.
+  // The page name joins the top strip only once the large title has scrolled under the strip,
+  // so a title that wraps to two or three lines never sits half under a blur. On the board the
+  // title shares a row with the logo and the way into You, so the whole row has to pass.
+  function titleScrolledAway() {
+    var heading = document.querySelector("#main h1");
+    var edge = document.querySelector(".edge-top");
+    if (!heading || !edge) return window.scrollY > 44;
+    var block = heading.closest(".board-head") || heading;
+    // Measured without data-scroll, the strip has its full height.
+    if (!edgeBottom || !root.hasAttribute("data-scroll")) edgeBottom = edge.getBoundingClientRect().bottom;
+    return block.getBoundingClientRect().bottom <= edgeBottom;
+  }
+
   function syncScroll() {
     var y = window.scrollY;
-    var state = y > 44 ? "title" : y > 2 ? "edge" : "";
+    var state = y > 2 ? (titleScrolledAway() ? "title" : "edge") : "";
     if (state === scrollState) return;
     scrollState = state;
     if (state) root.setAttribute("data-scroll", state);

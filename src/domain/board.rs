@@ -29,6 +29,10 @@ const PAST_START_GRACE_SECS: u64 = 300;
 /// to plan a few days ahead, too few for one person or club to fill the board.
 const MAX_SESHES_PER_HOST: usize = 3;
 
+/// Why a host cannot put a sesh on the time of the sesh they hold a seat in: nobody is booked
+/// in two places at once.
+const SEAT_CLASH: &str = "you have a seat in a sesh at that time";
+
 /// Most seshes one person can say maybe to at once: room to weigh a few options, too few
 /// to inflate every host's count.
 pub const MAX_MAYBES_PER_PERSON: usize = 3;
@@ -402,6 +406,68 @@ impl BoardState {
             .find(|s| s.host_id == user_id && s.is_live())
     }
 
+    /// Whether `user_id` holds a seat in an upcoming sesh that overlaps `[start_at, end_at)`, so
+    /// a sesh they host at that time would book them in two places at once. A seat in a live
+    /// sesh never counts: its holder is there now, and going live with their own sesh gives it
+    /// up.
+    fn seat_overlaps(&self, user_id: UserId, start_at: Timestamp, end_at: Timestamp) -> bool {
+        self.seat_held_by(user_id)
+            .is_some_and(|(sesh, _seat)| sesh.is_scheduled() && sesh.overlaps(start_at, end_at))
+    }
+
+    /// Whether `user_id` hosts a sesh that overlaps `[start_at, end_at)`.
+    fn hosts_during(&self, user_id: UserId, start_at: Timestamp, end_at: Timestamp) -> bool {
+        self.seshes
+            .values()
+            .any(|s| s.host_id == user_id && s.overlaps(start_at, end_at))
+    }
+
+    /// Gives up the seats in upcoming `sesh_id` whose holders host another sesh at its new
+    /// time, after its host moved or stretched it, and tells each holder why.
+    ///
+    /// The host's change always stands: a guest never blocks it. A live sesh frees nobody,
+    /// since a seat there is for now and its holder leaves in time for their own.
+    fn release_seats_clashing_with_hosting(
+        &mut self,
+        sesh_id: SeshId,
+        now: Timestamp,
+    ) -> BoardMutation {
+        let Some(sesh) = self.seshes.get(&sesh_id) else {
+            return BoardMutation::default();
+        };
+        if !sesh.is_scheduled() {
+            return BoardMutation::default();
+        }
+        let (start_at, end_at) = (sesh.start_at, sesh.end_at);
+        let mut clashing: Vec<UserId> = Vec::new();
+        for seat in &sesh.seats {
+            if self.hosts_during(seat.user_id, start_at, end_at) {
+                clashing.push(seat.user_id);
+            }
+        }
+        if clashing.is_empty() {
+            return BoardMutation::default();
+        }
+        let title = sesh.description.to_string();
+        if let Some(target) = self.seshes.get_mut(&sesh_id) {
+            target
+                .seats
+                .retain(|seat| !clashing.contains(&seat.user_id));
+        }
+        for holder in clashing {
+            self.push_notice(
+                holder,
+                now,
+                title.clone(),
+                String::from(
+                    "Its new time overlaps a sesh you host, so your seat there was freed.",
+                ),
+                Some(sesh_id),
+            );
+        }
+        BoardMutation::sesh(sesh_id)
+    }
+
     /// Returns the active sesh and seat currently held by `user_id`, if any.
     #[must_use]
     pub fn seat_held_by(&self, user_id: UserId) -> Option<(&Sesh, &Seat)> {
@@ -674,6 +740,9 @@ impl BoardState {
         }
 
         let goes_live = matches!(status, SeshStatus::Live { .. });
+        if !goes_live && self.seat_overlaps(host_id, start_at, input.end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
+        }
         let mutation = if goes_live {
             self.release_seat_of(host_id)
         } else {
@@ -842,6 +911,13 @@ impl BoardState {
                 "you cannot join a sesh while your own sesh is live",
             )));
         }
+        // A seat in an upcoming sesh is a promise to be there; a live one is for now, and its
+        // holder leaves in time for their own.
+        if sesh.is_scheduled() && self.hosts_during(user_id, sesh.start_at, sesh.end_at) {
+            return Err(AppError::Conflict(String::from(
+                "you host a sesh at that time",
+            )));
+        }
 
         let hold_expires_at = if sesh.is_live() {
             now.plus_secs(SEAT_HOLD_TIMEOUT_SECS)
@@ -913,6 +989,11 @@ impl BoardState {
         }
         if sesh.is_full() {
             return Err(AppError::Conflict(String::from("this sesh is full")));
+        }
+        if sesh.is_scheduled() && self.hosts_during(user_id, sesh.start_at, sesh.end_at) {
+            return Err(AppError::Conflict(String::from(
+                "you host a sesh at that time",
+            )));
         }
         let elsewhere = self
             .seshes
@@ -1187,6 +1268,9 @@ impl BoardState {
                 "that end time overlaps another sesh you host",
             )));
         }
+        if end_at != sesh.end_at && self.seat_overlaps(host_id, start_at, end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
+        }
 
         let edited = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         let worth_telling =
@@ -1196,20 +1280,28 @@ impl BoardState {
         edited.finder_note = finder_note;
         edited.end_at = end_at;
 
+        // Holders the new time books in two places lose the seat first, so they hear about that
+        // alone rather than also hearing about the update.
+        let freed = self.release_seats_clashing_with_hosting(sesh_id, now);
         if worth_telling {
-            let recipients: Vec<UserId> = edited.seats.iter().map(|s| s.user_id).collect();
-            let title = edited.description.to_string();
-            let body = format!(
-                "Updated: now at {} until {}.",
-                edited.place,
-                edited.end_at.format_ist_time()
-            );
-            for user in recipients {
-                self.push_notice(user, now, title.clone(), body.clone(), Some(sesh_id));
+            let update = self.seshes.get(&sesh_id).map(|updated| {
+                let recipients: Vec<UserId> = updated.seats.iter().map(|s| s.user_id).collect();
+                let title = updated.description.to_string();
+                let body = format!(
+                    "Updated: now at {} until {}.",
+                    updated.place,
+                    updated.end_at.format_ist_time()
+                );
+                (recipients, title, body)
+            });
+            if let Some((recipients, title, body)) = update {
+                for user in recipients {
+                    self.push_notice(user, now, title.clone(), body.clone(), Some(sesh_id));
+                }
             }
         }
 
-        Ok(BoardMutation::sesh(sesh_id))
+        Ok(BoardMutation::sesh(sesh_id).merge(freed))
     }
 
     /// Host extends a sesh's end time by `extra_mins` minutes (up to 12 hours at a time).
@@ -1319,6 +1411,9 @@ impl BoardState {
                 "that time overlaps another sesh you host",
             )));
         }
+        if self.seat_overlaps(host_id, start_at, end_at) {
+            return Err(AppError::Conflict(String::from(SEAT_CLASH)));
+        }
 
         let edited = self.seshes.get_mut(&sesh_id).ok_or_else(sesh_not_found)?;
         let changed = edited.start_at != start_at || edited.end_at != end_at;
@@ -1333,20 +1428,25 @@ impl BoardState {
                 };
             }
         }
+        let freed = self.release_seats_clashing_with_hosting(sesh_id, now);
         if changed {
-            let recipients: Vec<UserId> = edited.seats.iter().map(|s| s.user_id).collect();
-            let title = edited.description.to_string();
-            let body = format!(
-                "Updated: now {} to {}.",
-                start_at.format_ist_display(now),
-                end_at.format_ist_time()
-            );
-            for user in recipients {
-                self.push_notice(user, now, title.clone(), body.clone(), Some(sesh_id));
+            let update = self.seshes.get(&sesh_id).map(|updated| {
+                let recipients: Vec<UserId> = updated.seats.iter().map(|s| s.user_id).collect();
+                (recipients, updated.description.to_string())
+            });
+            if let Some((recipients, title)) = update {
+                let body = format!(
+                    "Updated: now {} to {}.",
+                    start_at.format_ist_display(now),
+                    end_at.format_ist_time()
+                );
+                for user in recipients {
+                    self.push_notice(user, now, title.clone(), body.clone(), Some(sesh_id));
+                }
             }
         }
 
-        Ok(BoardMutation::sesh(sesh_id))
+        Ok(BoardMutation::sesh(sesh_id).merge(freed))
     }
 
     /// Updates `user_id`'s display name across all active seshes they host and any seat

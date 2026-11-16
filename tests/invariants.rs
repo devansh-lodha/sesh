@@ -25,8 +25,8 @@ mod support {
     const PEOPLE: [&str; 6] = ["Asha", "Kabir", "Meera", "Rohan", "Zoya", "Dev"];
     /// Unseen notices kept per person, as the board promises.
     const MAX_NOTICES: usize = 10;
-    /// Seshes one person can have on the board at once, as the board promises.
-    const MAX_HOSTED: usize = 10;
+    /// Seshes one person can have on the board at once, as the board promises (S38).
+    const MAX_HOSTED: usize = 3;
 
     /// xorshift64*: tiny, deterministic, and good enough to explore the state space.
     pub(crate) struct Rng(pub(crate) u64);
@@ -109,7 +109,7 @@ mod support {
             1 => EtaMinutes::Ten,
             _ => EtaMinutes::Fifteen,
         };
-        match (rng.below(13), target) {
+        match (rng.below(15), target) {
             (0 | 1, _) => {
                 let input = post_input(rng, who, now);
                 drop(board.post_sesh(input, now));
@@ -163,6 +163,12 @@ mod support {
                 }
             }
             (11, Some(id)) => drop(board.end_sesh_early(id, who.id, now)),
+            (13, Some(id)) => {
+                let start = now.plus_mins(rng.below(600));
+                let end = start.plus_mins(rng.below(240).saturating_add(30));
+                drop(board.reschedule_sesh(id, who.id, start, end, now));
+            }
+            (14, Some(id)) => drop(board.say_maybe(id, who.id, now)),
             (12, _) => {
                 if rng.below(4) == 0 {
                     let _ = board.end_all_user_activity(who.id, now);
@@ -222,6 +228,13 @@ mod support {
                     "{at}: hosting a live sesh means holding no seat elsewhere"
                 );
             }
+            let booked_twice = board.seat_held_by(sesh.host_id).is_some_and(|(held, _)| {
+                held.is_scheduled() && held.overlaps(sesh.start_at, sesh.end_at)
+            });
+            assert!(
+                !booked_twice,
+                "{at}: nobody hosts a sesh and holds a seat in an upcoming one at the same time"
+            );
             for &used in sesh.wrong_codes.values() {
                 assert!(
                     used <= MAX_WRONG_CODES,
@@ -234,7 +247,7 @@ mod support {
             let hosted = board.seshes_hosted_by(person.id);
             assert!(
                 hosted.len() <= MAX_HOSTED,
-                "{at}: nobody has more than ten seshes on the board"
+                "{at}: nobody has more than three seshes on the board"
             );
             let live_hosted = hosted.iter().filter(|sesh| sesh.is_live()).count();
             assert!(

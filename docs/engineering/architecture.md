@@ -30,7 +30,7 @@ src/
 │   ├── sesh.rs            Sesh, Seat, and maybe state; prompts; check-in window; overlap; code grace; per-person try limit
 │   ├── ask.rs             Ask state: the line, the asker, who would join, expiry
 │   └── board.rs           BoardState: every rule, timer, notice, and daily total; BoardMutation; BoardSnapshot
-├── state.rs               AppState: RwLock<BoardState>, act and render, change versions and recent buffer, shutdown, file I/O
+├── state.rs               AppState: RwLock<BoardState>, act and render, change versions and recent buffer, shutdown, calendar links, file I/O
 ├── http.rs
 ├── http/
 │   ├── auth.rs            Signed cookies (session, sign-in flow, name, photo, calendar), AuthSession extractor, safe redirects
@@ -60,7 +60,7 @@ assets/
 ├── app.css                Design tokens for Light and Dark, Liquid Glass, components, motion
 ├── app.js                 Live refresh, countdowns, confirm sheet, wake lock, theme, share, the wide-screen window, small helpers
 ├── icons.svg              One-stroke icon sprite
-├── sw.js                  Service worker: offline page and notification taps
+├── sw.js                  Service worker: precached assets and the offline page
 └── icon*.png, icon.svg    App icons for the manifest and home screens
 ```
 
@@ -105,15 +105,15 @@ Google's authorization-code flow with `hd=iitgn.ac.in`. The state, nonce, and re
 
 `src/http/google_calendar.rs` adds one opt-in flow and a sync step:
 
-- Turning the switch on (`/auth/google/calendar`) starts an incremental authorization for one scope that covers only calendars Sesh creates, with offline access. It returns through the same `/auth/google/callback` as sign-in, with the signed flow cookie recording which trip it is, so Google's console needs no new address. The callback exchanges the code, finds a calendar named Sesh or creates one, and stores the refresh token and the calendar's ID in the signed, HttpOnly `sesh_gcal` cookie. The server keeps no copy; the token is useless without the client secret.
-- Posting, saving or taking a seat, checking in, changing a sesh, leaving, and ending each sync the acting person's entries at once. Other changes reach a person's calendar the next time they open Sesh on that device, through a reconcile that compares the Sesh calendar's upcoming entries with the board, at most every two minutes per device (tracked in the `sesh_gcal_sync` cookie).
+- Turning the switch on (`/auth/google/calendar`) starts a separate authorization for one scope that covers only calendars Sesh creates, with offline access. It never folds in the sign-in scopes, so the stored token cannot read a name, email, or photo. It returns through the same `/auth/google/callback` as sign-in, with the signed flow cookie recording which trip it is, so Google's console needs no new address. The callback exchanges the code, creates a calendar named Sesh (Google's narrow scope does not allow looking one up, so a person reconnecting while sync is on keeps their calendar), and keeps the refresh token and the calendar's ID in `AppState` under the account ID, saved atomically to `calendar_links.json` beside the daily totals with mode 600. The token is useless without the client secret. A device that still carries the older `sesh_gcal` cookie has its link moved to the account on its next visit, and the cookie is cleared.
+- Posting, saving or taking a seat, checking in, changing a sesh, leaving, and ending each sync the acting person's entries at once, from any device. Other changes reach a person's calendar the next time they open Sesh, through a reconcile that compares the Sesh calendar's upcoming entries with the board, at most every two minutes per device (tracked in the `sesh_gcal_sync` cookie). While nobody has sync on, requests skip the lookup entirely, and a post that changed nothing (its live-update version did not move) starts no call to Google. Syncs take turns, and each plans from the board only when its turn comes. Otherwise a sync planned at a page load could read the calendar after a newer post's sync wrote to it, take the new entry for one that no longer belongs, and mark it Cancelled.
 - Entry IDs are derived from the sesh and the account, so a sync never duplicates an entry. Entries carry the line, the place, the person's role, a link back, and a 10-minute reminder, and never anyone's name or "how to find" note. A cancelled sesh's entry is kept and retitled "Cancelled: ".
-- Google calls run as tracked background work through `ureq` on the blocking pool, so they never delay a page or hold the board lock across a wait, and a stop gives work in flight up to five seconds. If Google stops accepting a link, the server remembers only a one-way fingerprint of it for a day, so the next page clears that cookie and leaves a notice.
-- Turning the switch off (`/you/calendar/off`) or signing out revokes the token and clears the cookie; the Sesh calendar stays in the person's account.
+- Google calls run as tracked background work through `ureq` on the blocking pool, so they never delay a page or hold the board lock across a wait, and a stop gives work in flight up to five seconds. If Google stops accepting a link, the server deletes it, unless the person has connected again since, and leaves a notice for their next page on any device.
+- Turning the switch off (`/you/calendar/off`) or ending all activity deletes the link and revokes the token, after one last sync when ending everything; the Sesh calendar stays in the person's account. Signing out of one device leaves sync on for the account.
 
 ### Live updates
 
-Every published change gets a version number and a scope (one sesh or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` answers only signed-in pages and is a long poll: it returns the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them and swap content in place without interrupting typing, taps, open sheets, or submits; a refresh held back by typing runs once the typing ends, and the check happens again just before the swap.
+Every published change gets a version number and a scope (one sesh or the whole board). `AppState` keeps the latest version in a `watch` channel and the last 256 changes in a buffer. `/events` answers only signed-in pages and is a long poll: it returns the scopes of every change after the connection's `Last-Event-ID` (or the page's `?since=` on first connect), or a keep-alive after 20 seconds. Pages re-fetch themselves only for changes that concern them and swap content in place without interrupting typing, taps, open sheets, or submits; a refresh held back by typing runs once the typing ends, and the check happens again just before the swap. A swap keeps the row being read at the same place on screen, so a sesh posted above it does not push the list down.
 
 ### Security headers
 

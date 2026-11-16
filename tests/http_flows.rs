@@ -735,6 +735,10 @@ async fn upcoming_sesh_says_the_rest_of_its_seats_open_at_check_in() {
         "the sesh page says why its other seat cannot be saved yet"
     );
     assert!(
+        page.contains("Room for 1 at check-in"),
+        "the sesh page counts seats the way the board does, saying when the free one opens"
+    );
+    assert!(
         !page.contains(&format!(r#"action="/sesh/{sesh_id}/join""#)),
         "there is nothing to tap until check-in"
     );
@@ -945,6 +949,11 @@ async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     let theme = support::set_cookie(&light, "sesh_theme");
     let page = support::body_text(app.get("/", Some(&format!("{user}; {theme}"))).await).await;
     let you = support::body_text(app.get("/you", Some(&format!("{user}; {theme}"))).await).await;
+    let missing = support::body_text(
+        app.get("/no-such-page", Some(&format!("{user}; {theme}")))
+            .await,
+    )
+    .await;
 
     // Assert
     assert!(
@@ -959,6 +968,10 @@ async fn appearance_starts_dark_and_a_choice_renders_on_first_paint() {
     assert!(
         you.contains(r#"value="light" checked"#) && !you.contains("Automatic"),
         "the choice is Light or Dark, with no third option that follows the phone"
+    );
+    assert!(
+        missing.contains(r#"<html lang="en" data-theme="light">"#),
+        "a missing page keeps the chosen appearance too"
     );
 }
 
@@ -2015,5 +2028,37 @@ async fn wide_screens_open_seshes_and_asks_in_a_pane_and_post_and_you_as_sheets(
     assert!(
         !badge.contains("data-wide=") && !board.contains("data-wide="),
         "the host badge stays a page of its own that fills the window, and the board is the window"
+    );
+}
+
+#[tokio::test]
+async fn a_sesh_at_the_time_you_host_offers_no_seat_and_names_your_sesh() {
+    // Arrange
+    let app = support::test_app(RunMode::Development);
+    let me = app.cookie("me@iitgn.ac.in", "Riya");
+    let other = app.cookie("other@iitgn.ac.in", "Kabir");
+    let mine_start = Timestamp::now().plus_mins(180);
+    let mine_body = format!(
+        "description=Origami+cranes&place=Library&start_mode=later&start_at={}&until=60&seats=2",
+        mine_start.format_ist_datetime_local()
+    );
+    let theirs_body = format!(
+        "description=Chess+openings&place=Library&start_mode=later&start_at={}&until=60&seats=2",
+        mine_start.plus_mins(30).format_ist_datetime_local()
+    );
+    let mine = app.post_sesh(&me, &mine_body).await;
+    let theirs = app.post_sesh(&other, &theirs_body).await;
+
+    // Act
+    let page = support::body_text(app.get(&format!("/sesh/{theirs}"), Some(&me)).await).await;
+
+    // Assert
+    assert!(
+        page.contains("at that time") && page.contains(&format!(r#"href="/sesh/{mine}/host""#)),
+        "the sesh page says the viewer hosts a sesh at that time and links to it"
+    );
+    assert!(
+        !page.contains(&format!(r#"action="/sesh/{theirs}/join""#)),
+        "there is no seat to save while the viewer hosts at that time"
     );
 }

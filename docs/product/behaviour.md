@@ -43,7 +43,7 @@ Someone who wants to learn something, but has no time or place in mind, can ask 
 1. Browse the board, or search the lines of seshes and asks.
 2. Open a sesh.
    - If it is live, tap the arrival time (5, 10, or 15 minutes) under On my way. This holds a seat for 15 minutes.
-   - If it is upcoming, tap Save me a seat. At most half the seats, rounded up, can be saved before the host checks in; the rest open when the sesh goes live. A saved seat shows the host's first name and the planned place. The 15-minute hold, the arrival code, and Can't find host all start when the host checks in, and seat holders are told when that happens.
+   - If it is upcoming, tap Save me a seat. At most half the seats, rounded up, can be saved before the host checks in; the rest open when the sesh goes live. The sesh page counts both, for example Room for 2 now, 1 at check-in, and the board shows the first number. A saved seat shows the host's first name and the planned place. The 15-minute hold, the arrival code, and Can't find host all start when the host checks in, and seat holders are told when that happens.
 3. Holding a seat, the joiner sees where, how to find the host, and the host's first name. The host sees the joiner's first name and arrival time.
 4. On arrival, the joiner enters their own 3-digit code, shown beside their name on the host's screen, or the host taps Arrived. Each code changes every minute and appears only at the host's table, so entering it shows the person who joined actually came. The seat is then held until the sesh ends.
 5. The app then shows only the time left and a reminder to put the phone away. Leave frees the seat.
@@ -52,6 +52,8 @@ Someone who wants to learn something, but has no time or place in mind, can ask 
 Before arriving, Can't make it frees a held or saved seat.
 
 A person holds at most one seat. Joining a different sesh moves the seat in one step, and the old seat is released only if the new join succeeds, so a failed join never costs the seat already held.
+
+Nobody is booked in two places at once. A person cannot save a seat in, or say maybe to, an upcoming sesh that overlaps one they host, and cannot post, extend, or move a sesh they host onto the time of an upcoming sesh they hold a seat in. A live sesh is for now, so its seat never clashes: its holder leaves in time for their own, and checking in to their own gives the seat up. When another host moves or stretches an upcoming sesh onto the time of a sesh one of its seat holders hosts, that seat is freed and its holder is told why; a guest never blocks the host's change. Posting a sesh that starts now still gives up the poster's seat. A sesh at the time they host says so on its page, with a link to their own, instead of offering a seat.
 
 ## Maybe
 
@@ -148,15 +150,15 @@ Each sesh row shows its line, where, the time, and the room left. Search appears
 
 ### Keep my seshes in Google Calendar
 
-An opt-in switch on You, also offered the first time someone posts or saves a seat.
+An opt-in switch on You, also offered the first time someone posts or saves a seat. The switch belongs to the person's account: turned on from one device, it is on for every device they use.
 
 - Turning it on is the only moment Google asks for permission, and the permission covers only calendars Sesh creates. Sesh never asks for calendar access at sign-in.
 - Sesh creates a separate calendar called Sesh in the person's Google account, so seshes keep their own colour, sit apart from everything else, and can be hidden with one click.
 - Every sesh they host or hold a seat in becomes an entry: the sesh's line as the title, with "Hosting: " in front for their own; the typed place as the location; a short description with their role and a link back; and a reminder 10 minutes before.
 - Entries name no one. They carry no host names and no "how to find" notes, so the calendar records what someone did, never whom they met.
-- Their own changes sync at once. Changes others make, such as a new time or place, a cancellation, or an early end, sync the next time they open Sesh on that device.
+- Their own changes sync at once, from any device. Changes others make, such as a new time or place, a cancellation, or an early end, sync the next time they open Sesh.
 - A cancelled sesh's entry stays, marked "Cancelled: ". Past entries stay as the person's own record, where they can add notes, hide the calendar, or delete it.
-- Turning the switch off or signing out revokes the permission. The Sesh calendar and its entries stay with the person.
+- Turning the switch off, or ending all activity, revokes the permission on every device. Signing out of one device leaves sync on. The Sesh calendar and its entries stay with the person. Turning sync on again later starts a new Sesh calendar, since Google's narrow permission does not let Sesh find the old one.
 
 ### Add to calendar
 

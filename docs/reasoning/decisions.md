@@ -361,3 +361,21 @@ On a laptop, the board and the chosen sesh sit side by side, so people can read 
 Instead of running on the team's own server indefinitely.
 
 Sesh runs on one small server and a domain in a team member's personal accounts, and nobody on the team will maintain it after the semester. InsIIT, the institute app that a campus team maintains, already has sign-in, events, a campus map, and push notifications, and its server uses the same language and web framework as Sesh. Moving Sesh there lets it outlive us. The handover must carry the boundaries in [principles.md](principles.md): no admin view of seshes, no analytics, and nothing kept after a sesh ends. Handing Sesh to a platform with admin roles is exactly the takeover risk named in [critique.md](critique.md). [../engineering/operations.md](../engineering/operations.md) has the plan.
+
+### 53. Calendar sync follows the account
+
+Instead of a link kept on each device (entry 48).
+
+On 15 Nov, calendar sync turned on from a phone showed as off on the same person's laptop. Turning it on there too would have made a second Sesh calendar with every entry doubled, because Google's narrow permission does not let Sesh look a calendar up by name, so a second device can never find the first one's calendar. Signing out of a lab computer also withdrew access for every device. Each device keeping its own link could not give one person one calendar.
+
+So the link (the Sesh calendar's ID and a refresh token) now lives on the server, under the person's opaque account ID, in a file only the server can read. One switch covers every device, any device's action updates the calendar, and there is one Sesh calendar. It stays until the person turns sync off, ends all their activity, or Google stops accepting it; signing out of one device leaves it on. Links that phones already held move to the account on their next visit.
+
+This crosses the rule that the only lasting data is anonymous counts, and we changed the rule to say so rather than hide it. The crossing is narrow: only people who ask for calendar sync, only what syncing needs, a token that reaches only the calendar Sesh made and is useless without the server's own secret, gone the moment they turn it off. The alternative that kept nothing on the server, asking Google to let Sesh see the names of all of a person's calendars, would have meant more access to their data, not less. The welcome screen and You now say plainly that a calendar link is the one thing kept.
+
+### 54. Nobody is booked in two places at once
+
+Instead of stopping a join only while the person's own sesh is live.
+
+A host of an upcoming 6 PM sesh could save a seat in someone else's 6 PM sesh, and someone holding a 6 PM seat could post or move their own sesh onto 6 PM. Either way two groups would expect the same person. Now a seat or a maybe in an upcoming sesh cannot overlap a sesh the person hosts, and a sesh they host cannot be posted, extended, or moved onto the time of their upcoming seat.
+
+Two cases needed care. A live sesh is for now: someone sitting in a long one leaves in time for their own sesh, and checking in to their own gives the seat up, so live seats never clash and a long sesh can still be joined. And another host can move their sesh onto the time of one their guest hosts. Refusing that would let a guest block a host, so the host's change stands, the clashing seat is freed, and its holder is told why. Posting a sesh that starts now still gives up the poster's seat, as before.

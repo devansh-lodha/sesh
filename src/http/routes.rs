@@ -322,25 +322,24 @@ async fn refuse_cross_site_posts(request: Request, next: Next) -> Response {
         let page = views::layout::render_error_page(
             StatusCode::FORBIDDEN,
             "that form came from another website, so Sesh did not act on it",
+            theme_of(request.headers()),
         );
         return (StatusCode::FORBIDDEN, Html(page)).into_response();
     }
     next.run(request).await
 }
 
-/// Starts a Google Calendar sync once the response is ready, for devices that turned it on.
-/// Only requests carrying a calendar link pay for the extra work.
+/// Starts a Google Calendar sync once the response is ready, for people who turned it on.
+/// A link a device kept from before sync belonged to the account moves to the account first,
+/// so the page already shows sync on. While nobody has sync on, requests skip the work.
 async fn sync_calendar_after(
     State(state): State<AppState>,
     request: Request,
     next: Next,
 ) -> Response {
-    let linked = request
-        .headers()
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|cookies| cookies.contains(google_calendar::LINK_COOKIE));
-    let context = linked.then(|| {
+    let device_link = google_calendar::adopt_device_link(&state, request.headers()).await;
+    let version_before = state.version();
+    let context = (device_link || state.has_calendar_links()).then(|| {
         (
             request.method().clone(),
             request.uri().path().to_owned(),
@@ -349,7 +348,21 @@ async fn sync_calendar_after(
     });
     let mut response = next.run(request).await;
     if let Some((method, path, headers)) = context {
-        google_calendar::after_response(&state, &method, &path, &headers, &mut response);
+        let board_changed = state.version() != version_before;
+        google_calendar::after_response(
+            &state,
+            &method,
+            &path,
+            &headers,
+            board_changed,
+            &mut response,
+        );
+    }
+    if device_link
+        && let Ok(value) =
+            HeaderValue::from_str(&google_calendar::forget_device_link(state.config().mode))
+    {
+        response.headers_mut().append(header::SET_COOKIE, value);
     }
     response
 }
@@ -381,12 +394,18 @@ fn is_cross_site(request: &Request) -> bool {
     host.is_none_or(|host| !origin_authority.eq_ignore_ascii_case(host))
 }
 
-async fn not_found() -> Response {
+async fn not_found(headers: HeaderMap) -> Response {
+    not_found_page(&headers)
+}
+
+/// The missing-page answer, in the appearance this browser chose.
+fn not_found_page(headers: &HeaderMap) -> Response {
     (
         StatusCode::NOT_FOUND,
         Html(views::layout::render_error_page(
             StatusCode::NOT_FOUND,
             "this page does not exist",
+            theme_of(headers),
         )),
     )
         .into_response()
@@ -434,11 +453,12 @@ async fn get_signin(
 
 async fn get_google_start(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<NextQuery>,
 ) -> Response {
     let config = state.config();
     let Some(google_config) = config.google.as_ref() else {
-        return not_found().await;
+        return not_found_page(&headers);
     };
     let flow = SignInFlow::start(&config.hmac_secret, auth::safe_next(query.next.as_deref()));
     let location = google::authorize_url(google_config, &flow.state, &flow.nonce);
@@ -457,7 +477,7 @@ async fn get_google_callback(
 ) -> Response {
     let config = state.config();
     let Some(google_config) = config.google.as_ref() else {
-        return not_found().await;
+        return not_found_page(&headers);
     };
     let now = Timestamp::now();
     let theme = theme_of(&headers);
@@ -561,7 +581,7 @@ async fn post_dev_signin(
 ) -> Response {
     let config = state.config();
     if !config.allows_dev_sign_in() {
-        return not_found().await;
+        return not_found_page(&headers);
     }
     let next = auth::safe_next(Some(&form.next)).to_owned();
     match AuthSession::from_iitgn_signin(&form.email, &form.first_name, &config.hmac_secret) {
@@ -608,13 +628,13 @@ async fn get_welcome(
         .into_response()
 }
 
-async fn post_signout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let calendar_cookies = google_calendar::release_link(&state, &headers, None);
-    signed_out(state.config().mode, calendar_cookies)
+async fn post_signout(State(state): State<AppState>) -> Response {
+    let mode = state.config().mode;
+    signed_out(mode, google_calendar::forget_on_this_device(mode))
 }
 
-/// Signs out: clears the session and everything this device remembers about the person,
-/// including any calendar link (already being revoked by the caller).
+/// Signs out: clears the session and everything this device remembers about the person.
+/// Calendar sync belongs to the account, so it stays on for the person's other devices.
 fn signed_out(mode: RunMode, calendar_cookies: [String; 2]) -> Response {
     let [link, synced] = calendar_cookies;
     (
@@ -647,15 +667,14 @@ async fn get_calendar_connect(
     google_calendar::start_connect(&state, &session, calendar_back(query.next.as_deref()))
 }
 
-/// Turns Google Calendar sync off for this device.
+/// Turns Google Calendar sync off for the person, on every device.
 async fn post_calendar_off(
     State(state): State<AppState>,
     session: AuthSession,
-    headers: HeaderMap,
     Form(form): Form<CalendarOffForm>,
 ) -> Response {
     let back = calendar_back(Some(&form.next));
-    google_calendar::disconnect(&state, &headers, &session, back)
+    google_calendar::disconnect(&state, &session, back).await
 }
 
 /// Where to return after turning calendar sync on or off: the given page, or You.
@@ -841,7 +860,7 @@ async fn render_you(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(headers);
-    let calendar = google_calendar::sync_state(state, headers, session.user_id);
+    let calendar = google_calendar::sync_state(state, session.user_id);
     let feedback = state.config().feedback_url.is_some().then_some(feedback);
     state
         .render(now, |board| {
@@ -1255,6 +1274,12 @@ async fn get_sesh_detail(
                 JoinState::Removed
             } else if let Some(hosted) = board.live_sesh_hosted_by(user_id) {
                 JoinState::HostingLive { hosted }
+            } else if let Some(hosted) = board
+                .seshes_hosted_by(user_id)
+                .into_iter()
+                .find(|hosted| sesh.is_scheduled() && hosted.overlaps(sesh.start_at, sesh.end_at))
+            {
+                JoinState::HostingThen { hosted }
             } else if sesh.is_full() {
                 JoinState::Full
             } else if sesh.seats_free_now() == 0 {
@@ -1268,9 +1293,13 @@ async fn get_sesh_detail(
             let maybe = match (sesh.maybe_of(user_id, now), join) {
                 (Some(ends_at), _) => MaybeState::Said { ends_at },
                 (None, JoinState::Open { .. } | JoinState::OpensAtCheckIn) => MaybeState::Available,
-                (None, JoinState::Full | JoinState::Removed | JoinState::HostingLive { .. }) => {
-                    MaybeState::NotOffered
-                }
+                (
+                    None,
+                    JoinState::Full
+                    | JoinState::Removed
+                    | JoinState::HostingLive { .. }
+                    | JoinState::HostingThen { .. },
+                ) => MaybeState::NotOffered,
             };
             Html(views::detail::render_detail_screen(&DetailView {
                 ctx: PageContext::new(now, version, &notices)
@@ -1365,7 +1394,7 @@ async fn get_host_screen(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(&headers);
-    let calendar = google_calendar::sync_state(&state, &headers, user_id);
+    let calendar = google_calendar::sync_state(&state, user_id);
     state
         .render(now, |board| {
             let route = match board.get_sesh(sesh_id) {
@@ -1405,7 +1434,7 @@ async fn get_on_the_way_screen(
     let now = Timestamp::now();
     let version = state.version();
     let theme = theme_of(&headers);
-    let calendar = google_calendar::sync_state(&state, &headers, user_id);
+    let calendar = google_calendar::sync_state(&state, user_id);
     state
         .render(now, |board| {
             let route = match board.get_sesh(sesh_id) {
@@ -1944,7 +1973,6 @@ async fn post_end_sesh(
 async fn post_end_all_activity(
     State(state): State<AppState>,
     session: AuthSession,
-    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let now = Timestamp::now();
     state
@@ -1952,7 +1980,9 @@ async fn post_end_all_activity(
             Ok(((), board.end_all_user_activity(session.user_id, now)))
         })
         .await?;
-    // One last sync marks the ended seshes in the calendar before access is withdrawn.
-    let calendar_cookies = google_calendar::release_link(&state, &headers, Some(session.user_id));
+    // Ending everything turns calendar sync off too, after one last sync marks the ended
+    // seshes in the calendar.
+    let calendar_cookies =
+        google_calendar::turn_off(&state, session.user_id, google_calendar::LastSync::Run).await;
     Ok(signed_out(state.config().mode, calendar_cookies))
 }
