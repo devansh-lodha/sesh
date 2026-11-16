@@ -1090,7 +1090,6 @@
     return true;
   }
 
-  // Wires up elements that need per-page setup; safe to run again after each swap.
   // The Show menu is a details element: it opens on its own. Picking a choice, tapping
   // anywhere else, or Esc closes it.
   function closeFilterMenus(except) {
@@ -1121,6 +1120,7 @@
   // edge, or with the arrow keys once it has focus. The width is kept in a cookie on this
   // device, and a double click on the edge forgets it.
   var LIST_COOKIE = "sesh_list_width";
+  var LIST_COOKIE_FLAGS = "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
   var LIST_MIN = 288;
   var LIST_STEP = 24;
 
@@ -1138,7 +1138,7 @@
     if (!width) {
       main.style.removeProperty("--list-width");
       if (handle) handle.removeAttribute("aria-valuenow");
-      if (save) document.cookie = LIST_COOKIE + "=; Path=/; Max-Age=0; SameSite=Lax";
+      if (save) document.cookie = LIST_COOKIE + "=; Max-Age=0" + LIST_COOKIE_FLAGS;
       return;
     }
     var clamped = Math.round(Math.min(listMax(main), Math.max(LIST_MIN, width)));
@@ -1148,7 +1148,7 @@
       handle.setAttribute("aria-valuemax", String(listMax(main)));
       handle.setAttribute("aria-valuenow", String(clamped));
     }
-    if (save) document.cookie = LIST_COOKIE + "=" + clamped + "; Path=/; Max-Age=31536000; SameSite=Lax";
+    if (save) document.cookie = LIST_COOKIE + "=" + clamped + "; Max-Age=31536000" + LIST_COOKIE_FLAGS;
   }
 
   function currentListWidth(main) {
@@ -1208,6 +1208,7 @@
     setListWidth(main, width, true);
   });
 
+  // Wires up elements that need per-page setup; safe to run again after each swap.
   function enhance() {
     applyListWidth();
     // Stepper buttons need this script, so they stay hidden without it; typing still works.

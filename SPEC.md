@@ -101,13 +101,14 @@ One checkable promise per row. A statement is done when every test named beside 
 | S81 | How Sesh works explains the main features in a few lines: joining, Save me a seat, Maybe, the arrival code, hosting up to 3 seshes, asking for a sesh, and Google Calendar. It opens again from You. | http_flows::how_sesh_works_explains_the_main_features_and_opens_again_from_you |
 | S82 | Posting while you already have 3 seshes on the board says that is the limit and how to make room, and keeps everything typed. | http_flows::a_fourth_sesh_says_the_limit_and_how_to_make_room |
 | S83 | The You page is titled with the person's display name and says they are signed in with their IITGN Google account, without showing the email. | http_flows::you_page_is_titled_with_the_name_and_shows_no_email, http_flows::changing_display_name_updates_the_you_tab_and_hosted_seshes |
-| S84 | Search is always on the board, however few seshes and asks it holds. | http_flows::search_is_always_on_the_board |
-| S85 | A Show menu beside search offers All, Live, Today, Later this week, and Asked for, with All by default. Each choice shows how many it holds, the button names the current one, Today means live seshes and those starting later today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
-| S86 | On a wide screen the list beside the pane can be resized by dragging the edge between them or with the arrow keys, a double click resets it, and the width is remembered on that device. | http_flows::the_list_beside_the_pane_has_a_resize_handle |
+| S84 | Search and the Show menu are on the board whenever it holds anything, however little, and an empty board offers only Post. | http_flows::search_appears_once_the_board_holds_anything |
+| S85 | A Show menu beside search offers All, Live, Today, Later, and Asked for, with All by default. Each choice shows how many it holds, the button names the current one, Today means live seshes and those starting later today, Later means upcoming seshes after today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
+| S86 | On a wide screen, the edge between the list and the pane is a named separator that the keyboard can reach, so the list can be resized. | http_flows::the_list_beside_the_pane_has_a_resize_handle |
 
 ## Measured by hand, not yet a statement
 
 - Posting takes under 15 seconds on a phone, and the board loads quickly on a slow connection. Measured locally: first visit about 17 KB in all, repeat pages about 1.5 KB. Not yet timed on a real phone network, so it is not listed above.
+- Resizing the list beside the pane: dragging the edge or pressing the arrow keys on it changes the width, a double click resets it, and the width is remembered on that device. Checked in the browser on 16 Nov 2026; the project has no JavaScript test runner, so S86 covers only the separator itself.
 
 ## Changing this file
 

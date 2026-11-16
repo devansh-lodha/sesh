@@ -65,7 +65,7 @@ impl BoardFilter {
             Self::All => "All",
             Self::Live => "Live",
             Self::Today => "Today",
-            Self::Later => "Later this week",
+            Self::Later => "Later",
             Self::Asks => "Asked for",
         }
     }
@@ -76,7 +76,7 @@ impl BoardFilter {
             Self::All => "Nothing on right now",
             Self::Live => "Nothing live right now",
             Self::Today => "Nothing on today",
-            Self::Later => "Nothing later this week",
+            Self::Later => "Nothing after today",
             Self::Asks => "No asks right now",
         }
     }
@@ -136,16 +136,25 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         .len()
         .saturating_add(view.upcoming.len())
         .saturating_add(view.asks.len());
-    // Search is always there. On a small board it costs one line, and people look for it
-    // before they scroll. The toolbar carries its own copy of search and Post: on phones
-    // search sits below the activity and Post floats at the bottom, an order one element
-    // cannot follow.
+    // Search and the Show menu appear as soon as the board holds anything: on a short board
+    // they cost one line, and people look for search before they scroll. An empty board
+    // offers only Post. The toolbar carries its own copy of search and Post: on phones search
+    // sits below the activity and Post floats at the bottom, an order one element cannot
+    // follow.
+    let show_search = searching || total > 0;
     let (upcoming_today, upcoming_later) = split_upcoming(view.upcoming, now);
     let menu = render_filter_menu(view, &upcoming_today, &upcoming_later);
-    let toolbar_search = format!(
-        r#"<div class="search-row toolbar-search-row">{}{menu}</div>"#,
-        render_search(view.query, view.filter, "search toolbar-search")
-    );
+    let search_row = |row_class: &str, search_class: &str| {
+        if show_search {
+            format!(
+                r#"<div class="{row_class}">{}{menu}</div>"#,
+                render_search(view.query, view.filter, search_class)
+            )
+        } else {
+            String::new()
+        }
+    };
+    let toolbar_search = search_row("search-row toolbar-search-row", "search toolbar-search");
     let mut html = format!(
         r#"<div class="board-head"><img class="board-logo" src="/assets/icon.svg?v={version}" alt="" width="34" height="34"><h1 class="large-title">Sesh</h1>{pilot}{toolbar_search}<a class="button button-prominent toolbar-post" href="/post">{plus}Post</a>{you_button}</div><div class="board-list">"#,
         plus = icon("plus")
@@ -155,11 +164,7 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
         html.push_str(&activity);
     }
 
-    let _ = write!(
-        html,
-        r#"<div class="search-row">{}{menu}</div>"#,
-        render_search(view.query, view.filter, "search")
-    );
+    html.push_str(&search_row("search-row", "search"));
 
     let shown = Shown::pick(view, &upcoming_today, &upcoming_later);
     if total > 0 && shown.is_empty() {
@@ -198,7 +203,7 @@ pub fn render_board_screen(view: &BoardView<'_>) -> String {
     if !shown.upcoming.is_empty() {
         let title = match view.filter {
             BoardFilter::Today => "Later today",
-            BoardFilter::Later => "Later this week",
+            BoardFilter::Later => "Later",
             BoardFilter::All | BoardFilter::Live | BoardFilter::Asks => "Upcoming",
         };
         let _ = write!(

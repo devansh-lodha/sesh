@@ -2165,7 +2165,7 @@ async fn you_page_is_titled_with_the_name_and_shows_no_email() {
 }
 
 #[tokio::test]
-async fn search_is_always_on_the_board() {
+async fn search_appears_once_the_board_holds_anything() {
     // Arrange
     let app = support::test_app(RunMode::Development);
     let viewer = app.cookie("viewer@iitgn.ac.in", "Riya");
@@ -2178,8 +2178,8 @@ async fn search_is_always_on_the_board() {
 
     // Assert
     assert!(
-        empty.contains(r#"role="search""#),
-        "search is there even on an empty board"
+        !empty.contains(r#"role="search""#) && !empty.contains("filter-menu"),
+        "an empty board offers only Post, with nothing to search or narrow"
     );
     assert!(
         one.contains(r#"role="search""#),
@@ -2243,7 +2243,7 @@ async fn board_filters_show_live_today_later_and_asks() {
     assert_eq!(
         shows(&later),
         [false, true, false],
-        "Later this week shows only upcoming seshes after today"
+        "Later shows only upcoming seshes after today"
     );
     assert_eq!(
         shows(&asks),
