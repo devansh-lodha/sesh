@@ -74,7 +74,7 @@ pub fn render_signin_screen(
     let development = match (options.development, options.google) {
         (false, _) => String::new(),
         (true, false) => format!(
-            r#"<p class="footnote centered">Development sign-in. The live app uses IITGN Google.</p>{dev_form}"#
+            r#"<p class="footnote centered">Development sign-in. The live pilot used IITGN Google.</p>{dev_form}"#
         ),
         (true, true) => format!(
             r#"<details class="dev-signin"><summary>Development sign-in</summary>{dev_form}</details>"#
