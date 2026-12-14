@@ -45,6 +45,12 @@ pub const SIGN_IN_FLOW_SECS: u64 = 600;
 /// How long a chosen display name is remembered on this device (1 year).
 const CUSTOM_NAME_MAX_AGE_SECS: u64 = 31_536_000;
 
+/// First names a public preview gives its guests. None is a sample host's name, so a guest
+/// never looks like one of them.
+const GUEST_FIRST_NAMES: [&str; 12] = [
+    "Asha", "Dev", "Ira", "Kiran", "Maya", "Neel", "Om", "Rhea", "Sam", "Tanvi", "Uday", "Zoya",
+];
+
 /// Ephemeral authenticated session extracted from the HMAC-signed cookie.
 /// Contains only the opaque [`UserId`] and [`FirstName`]; never contains an email address.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +100,33 @@ impl AuthSession {
             first_name,
             picture: account.picture.clone(),
         }
+    }
+
+    /// Signs in a new guest for a public preview, with a made-up first name and an address
+    /// nobody else holds, so a new visitor never inherits another guest's seats or seshes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Validation`] if a made-up first name is invalid, which the fixed
+    /// list rules out.
+    pub fn new_guest(secret: &[u8; 32]) -> Result<Self, AppError> {
+        let token = fresh_token(secret, b"guest");
+        // The token is unguessable hex, so its first byte picks a name at random.
+        let pick = token
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .unwrap_or_default();
+        let first_name = GUEST_FIRST_NAMES
+            .iter()
+            .cycle()
+            .nth(usize::from(pick))
+            .copied()
+            .unwrap_or("Guest");
+        Self::from_iitgn_signin(
+            &format!("guest.{token}{IITGN_EMAIL_DOMAIN}"),
+            first_name,
+            secret,
+        )
     }
 
     /// Replaces the display name on this session.

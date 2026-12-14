@@ -18,12 +18,24 @@ pub struct YouView<'a> {
     pub ctx: PageContext<'a>,
     /// The viewer's first name.
     pub first_name: &'a FirstName,
+    /// How the viewer is signed in, said under their name.
+    pub account: AccountKind,
     /// Seshes the viewer hosts.
     pub hosted: &'a [&'a Sesh],
     /// The seat the viewer holds, if any.
     pub held: Option<(&'a Sesh, &'a Seat)>,
     /// The feedback box, or `None` when this server has nowhere to send notes.
     pub feedback: Option<FeedbackBox<'a>>,
+}
+
+/// How the viewer is signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccountKind {
+    /// An IITGN Google account.
+    Google,
+    /// A guest a public preview made up, with no account behind it.
+    PreviewGuest,
 }
 
 /// The feedback box on the You tab.
@@ -41,8 +53,12 @@ pub struct FeedbackBox<'a> {
 pub fn render_you_screen(view: &YouView<'_>) -> String {
     let name_escaped = escape_html(view.first_name.as_str());
     let avatar = render_avatar(view.ctx.avatar_url, view.first_name);
+    let account = match view.account {
+        AccountKind::PreviewGuest => "A guest in this preview",
+        AccountKind::Google => "Signed in with your IITGN Google account",
+    };
     let mut html = format!(
-        r#"<div class="profile-head">{avatar}<div><h1 class="large-title">{name_escaped}</h1><p class="lead lead-tight">Signed in with your IITGN Google account</p></div></div>"#
+        r#"<div class="profile-head">{avatar}<div><h1 class="large-title">{name_escaped}</h1><p class="lead lead-tight">{account}</p></div></div>"#
     );
 
     let _ = write!(

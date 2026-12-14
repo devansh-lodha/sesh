@@ -35,7 +35,7 @@ use crate::views::host::HostView;
 use crate::views::layout::{PageContext, Theme};
 use crate::views::on_way::OnTheWayView;
 use crate::views::post::{PostFormValues, StartChoice};
-use crate::views::you::{FeedbackBox, YouView};
+use crate::views::you::{AccountKind, FeedbackBox, YouView};
 
 /// Scripts, styles, images, and connections come only from Sesh itself (plus Google profile
 /// avatars); the page cannot be framed and forms can only post back to Sesh.
@@ -453,6 +453,13 @@ async fn get_signin(
     if signed_in {
         return Redirect::to(next).into_response();
     }
+    if state.config().signs_in_guests() {
+        match AuthSession::new_guest(&state.config().hmac_secret) {
+            Ok(guest) => return signed_in_as(&state, &guest, &headers, next),
+            // Every made-up name is valid, so this never happens; the form still works.
+            Err(err) => tracing::error!(error = %err, "failed to make a preview guest"),
+        }
+    }
     Html(views::auth::render_signin_screen(
         sign_in_options(&state),
         next,
@@ -596,18 +603,7 @@ async fn post_dev_signin(
     }
     let next = auth::safe_next(Some(&form.next)).to_owned();
     match AuthSession::from_iitgn_signin(&form.email, &form.first_name, &config.hmac_secret) {
-        Ok(session) => {
-            let cookie =
-                session.to_set_cookie_header(&config.hmac_secret, Timestamp::now(), config.mode);
-            (
-                StatusCode::SEE_OTHER,
-                AppendHeaders([
-                    (header::SET_COOKIE, cookie),
-                    (header::LOCATION, after_sign_in(&headers, &next)),
-                ]),
-            )
-                .into_response()
-        }
+        Ok(session) => signed_in_as(&state, &session, &headers, &next),
         Err(err) => (
             err.status_code(),
             Html(views::auth::render_signin_screen(
@@ -619,6 +615,26 @@ async fn post_dev_signin(
         )
             .into_response(),
     }
+}
+
+/// Starts `session` on this device and sends the person on, through the explainer on a
+/// first visit.
+fn signed_in_as(
+    state: &AppState,
+    session: &AuthSession,
+    headers: &HeaderMap,
+    next: &str,
+) -> Response {
+    let config = state.config();
+    let cookie = session.to_set_cookie_header(&config.hmac_secret, Timestamp::now(), config.mode);
+    (
+        StatusCode::SEE_OTHER,
+        AppendHeaders([
+            (header::SET_COOKIE, cookie),
+            (header::LOCATION, after_sign_in(headers, next)),
+        ]),
+    )
+        .into_response()
 }
 
 async fn get_welcome(
@@ -874,6 +890,11 @@ async fn render_you(
     let theme = theme_of(headers);
     let calendar = google_calendar::sync_state(state, session.user_id);
     let feedback = state.config().feedback_url.is_some().then_some(feedback);
+    let account = if state.config().signs_in_guests() {
+        AccountKind::PreviewGuest
+    } else {
+        AccountKind::Google
+    };
     state
         .render(now, |board| {
             let notices = board.take_notices(session.user_id);
@@ -885,6 +906,7 @@ async fn render_you(
                     .with_avatar(session.picture.as_deref())
                     .with_calendar(calendar),
                 first_name: &session.first_name,
+                account,
                 hosted: &hosted,
                 held,
                 feedback,

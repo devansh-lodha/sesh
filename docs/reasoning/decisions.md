@@ -411,3 +411,11 @@ Instead of moving Sesh into InsIIT (entry 52), or leaving it running with nobody
 Nobody on the team can run Sesh after leaving IITGN. A move into InsIIT would still need someone on campus to look after it, answer requests, and hold the boundaries in [principles.md](principles.md), and nobody is left to do that. A live service with nobody responsible for it is worse than none, so the pilot ends: the server and its data are deleted, the Google project that held calendar access is shut down, and the domain lapses. Sign-in through InsIIT, built for the move, was never merged.
 
 The code stays public as a finished project, and a demo keeps it usable. A container image holding only the static binary, 4.8 MB in all, runs Sesh in development mode with sample seshes, on a laptop with one `docker run` or on a free container host. The binary is built against musl, whose memory allocator served about 25,000 to 30,000 board pages a second on one CPU, against about 35,000 for the usual glibc build; a demo needs neither, so the image 22 times smaller wins. The case against a demo is that its board has no real people on it. It loses because every rule the pilot ran on is still in the code and its tests, and anyone can watch them work.
+
+### 59. The public preview signs visitors in as guests
+
+Instead of the development sign-in form, which asked every visitor for an `@iitgn.ac.in` address.
+
+People who find Sesh through its repository mostly have no IITGN account, and the form asked them to type an address they do not own before they saw anything. With `SESH_PREVIEW` on, a visitor who is not signed in becomes a new guest with a made-up first name and goes straight to the explainer, then the board. The You tab calls them a guest rather than a Google account. Every new visitor is a different person, so a second private window is a second person, and signing out makes a new guest.
+
+The case against is that guests are not IITGN accounts, while the board is for signed-in IITGN accounts only (entry 2). It loses because the preview runs in development mode, where the form already let anyone type any address, so guests open nothing new. Its board holds only sample seshes and what visitors post, and production ignores the setting. The preview runs the published image on Railway's free plan, which needs no card.

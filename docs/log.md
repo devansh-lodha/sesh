@@ -66,13 +66,17 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - The README is now a landing page, with screens of the app composed for it in `docs/images/`.
 - Full check: formatting, Clippy, 144 tests, and the docs build, all passing.
 - Retired the pilot the same day: saved the counts, shut down the Google Cloud project, archived the feedback script, deleted the Azure virtual machine with its disk, deleted the deploy secrets, and turned off the domain's renewal. seshx.app now resolves to a parking server and lapses on 3 Nov 2027.
-- Free hosts for the demo, checked against their own pages: Render asks for a card even for free services, Hugging Face's Docker Spaces need a paid plan, Koyeb and Northflank want a card, and Streamlit runs only Python apps. Back4App's free containers need no card and block instead of charging past the free limits. `deploy/demo/Dockerfile` lets a host build the demo by pulling the published image.
+- Free hosts for the demo, checked against their own pages: Render asks for a card even for free services, Hugging Face's Docker Spaces need a paid plan, Koyeb and Northflank want a card, and Streamlit runs only Python apps. Back4App's free containers need no card and block instead of charging past the free limits. Railway's free plan needs no card either, and runs the published image as it is.
+- The public preview runs on Railway at https://sesh-production-3c295c96.up.railway.app. Its first deploy answered every request with a 502: Railway gives each service a `PORT` of its own, so the app listened there while the domain pointed at 3000. Setting `PORT=3000` fixed it. `deploy/demo/` is gone, since Railway pulls the image itself.
+- The preview signs each new visitor in as a guest with a made-up first name, with no sign-in screen, and the You tab calls them a guest (S88, decision 59). Production ignores the setting.
+- Full check after the preview: formatting, Clippy, 145 tests, and the docs build, all passing. Browser pass as two guests, at phone size in Dark and desktop size in Light, including a shared link opened signed out and signing out.
 - The published image is x86-64 only, so `docker run` needs `--platform linux/amd64` on Apple Silicon. Checked on an M-series Mac: without the flag it fails, with it the app serves.
 - The anonymous counts are not reported as use. Sesh was never announced widely, so they mostly record our own testing and demos.
 
 ## Open threads
 
-- Put the demo's address in the README and in the repository's About, then archive the repository.
+- Put the preview's address in the repository's About, then archive the repository.
+- Switch Railway to the Free plan before the trial ends on 13 January 2027.
 
 Left open when the project ended:
 

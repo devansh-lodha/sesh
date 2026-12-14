@@ -7,7 +7,7 @@
 
 Sesh is a live board for learning together in person at IIT Gandhinagar. Post what you are doing and where, or ask to learn something. Someone walks over, a three-digit code shows that you met, and then the app gets out of the way.
 
-It ran as a pilot on campus in November and December 2026. The pilot is over and this repository is archived, but the whole app still runs on your machine with one command: [try it](#try-it).
+It ran as a pilot on campus in November and December 2026. The pilot is over and this repository is archived, but you can still [try Sesh in your browser](https://sesh-production-3c295c96.up.railway.app) without signing in, or [run it yourself](#try-it) with one command.
 
 ## Why
 
@@ -62,23 +62,25 @@ Six people outside the team used the live app while we watched, and each session
 
 ## Try it
 
-With [Docker](https://docs.docker.com/get-docker/):
+The [public preview](https://sesh-production-3c295c96.up.railway.app) signs you in as a guest with a made-up name, on a board of sample seshes. To be a second person, open it again in a private window. It sleeps when nobody visits, so the first page can take a few seconds.
+
+To run it yourself, with [Docker](https://docs.docker.com/get-docker/):
 
 ```bash
 docker run --rm -p 3000:3000 --platform linux/amd64 \
-  -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 \
+  -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 -e SESH_PREVIEW=1 \
   ghcr.io/devansh-lodha/sesh
 ```
 
-Open http://localhost:3000 and sign in with any address ending in `@iitgn.ac.in`. In this mode any such address works, and nothing leaves your machine. To be a second person at the same time, open http://127.0.0.1:3000 in another tab, which keeps its own cookies. The image is built for x86-64, and the platform flag lets Apple Silicon Macs run it too.
+Then open http://localhost:3000. To be a second person at the same time, open http://127.0.0.1:3000 in another tab, which keeps its own cookies. Nothing leaves your machine. The image is built for x86-64, and the platform flag lets Apple Silicon Macs run it too.
 
 With Rust, using the latest stable from https://rustup.rs:
 
 ```bash
-SESH_DEV=1 SESH_DEMO_SESHES=1 cargo run -- --port 4000
+SESH_DEV=1 SESH_DEMO_SESHES=1 SESH_PREVIEW=1 cargo run -- --port 4000
 ```
 
-Then open http://localhost:4000. Run the tests with `cargo test`.
+Then open http://localhost:4000. Leave out `SESH_PREVIEW` to choose who you are on a sign-in form, with any `@iitgn.ac.in` address. Run the tests with `cargo test`.
 
 ## Read more
 

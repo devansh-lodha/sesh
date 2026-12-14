@@ -29,6 +29,7 @@ CSS, JS, and icons are compiled into the binary, so restart the server after edi
 | `SESH_PUBLIC_URL` | The address people open, such as `https://seshx.app`; required, over HTTPS, in production |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google OAuth client; set both to turn on Continue with Google and Google Calendar sync |
 | `SESH_DEMO_SESHES=1` | Post three demo seshes at startup |
+| `SESH_PREVIEW=1` | With `SESH_DEV=1`, sign each new visitor in as a guest with a made-up first name instead of showing the sign-in screen; production ignores it |
 | `SESH_DAILY_TOTALS_PATH` | Where daily totals are saved (default `logs/daily_totals.json`) |
 | `SESH_SNAPSHOT_PATH` | Where the live board waits across a restart (default `logs/board_snapshot.json`) |
 | `SESH_CALENDAR_LINKS_PATH` | Where calendar links are kept while people have calendar sync on (default `calendar_links.json` beside the daily totals) |
@@ -54,7 +55,7 @@ Sesh is set up for Claude Code. Everything is plain text in the repo, so every c
 - `.claude/skills/record-decision`: records a product decision with its reasons and updates the notes it affects.
 - `.claude/skills/test-in-browser`: runs Sesh locally and tries every changed flow as two people, on phone and desktop, in Light and Dark.
 - `.claude/agents/test-breaker.md`: breaks one promise on purpose to see whether the tests notice, then restores the code.
-- `.claude/launch.json`: starts Sesh on port 4000 for the browser pane in Claude's desktop app, as `sesh` with sample seshes or `sesh-empty` with an empty board.
+- `.claude/launch.json`: starts Sesh on port 4000 for the browser pane in Claude's desktop app, as `sesh` with sample seshes, `sesh-preview` with sample seshes and guests instead of sign-in, or `sesh-empty` with an empty board.
 
 ## From branch to live
 

@@ -105,6 +105,7 @@ One checkable promise per row. A statement is done when every test named beside 
 | S85 | A Show menu beside search offers All, Live, Today, Later, and Asked for, with All by default. Each choice shows how many it holds, the button names the current one, Today means live seshes and those starting later today, Later means upcoming seshes after today, Asked for shows only asks, and a choice and a search work together. | http_flows::board_filters_show_live_today_later_and_asks |
 | S86 | On a wide screen, the edge between the list and the pane is a named separator that the keyboard can reach, so the list can be resized. | http_flows::the_list_beside_the_pane_has_a_resize_handle |
 | S87 | A shared link previews in chat apps as Sesh's own card, with its name, one line on what Sesh is, and its icon, never a sesh's line, place, or people. | http_flows::shared_sesh_link_opened_signed_out_previews_only_seshs_card |
+| S88 | With `SESH_PREVIEW` on in development mode, a visitor who is not signed in becomes a new guest with a made-up first name, with no sign-in screen, stays that guest on later visits, and is called a guest on the You tab. Production ignores the setting. | http_flows::preview_signs_each_new_visitor_in_as_a_different_guest_except_in_production |
 
 ## Measured by hand, not yet a statement
 

@@ -107,6 +107,9 @@ pub struct AppConfig {
     pub mode: RunMode,
     /// Whether to post the three demo seshes at startup.
     pub seed_demo_seshes: bool,
+    /// Whether visitors who are not signed in become new guests, so a public preview opens
+    /// with no sign-in screen. Production ignores it; see [`AppConfig::signs_in_guests`].
+    pub preview: bool,
     /// Where anonymous daily totals are saved; `None` keeps them in memory only.
     pub daily_totals_path: Option<PathBuf>,
     /// Where the live board waits across a restart; `None` starts empty every time.
@@ -146,7 +149,7 @@ pub enum ConfigError {
 impl AppConfig {
     /// Builds the configuration from CLI arguments (`--port 4000` or `4000`) and environment
     /// variables: `PORT`, `HOST`, `SESH_DEV`, `SESH_HMAC_SECRET`, `SESH_PUBLIC_URL`,
-    /// `SESH_DEMO_SESHES`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+    /// `SESH_DEMO_SESHES`, `SESH_PREVIEW`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
     /// `SESH_DAILY_TOTALS_PATH`, `SESH_SNAPSHOT_PATH`, `SESH_FEEDBACK_URL`, and
     /// `SESH_FEEDBACK_SECRET`.
     ///
@@ -226,6 +229,7 @@ impl AppConfig {
             public_url,
             mode,
             seed_demo_seshes: env_flag("SESH_DEMO_SESHES"),
+            preview: env_flag("SESH_PREVIEW"),
             daily_totals_path,
             board_snapshot_path,
             calendar_links_path,
@@ -245,6 +249,7 @@ impl AppConfig {
             public_url: String::from("http://localhost"),
             mode: RunMode::Development,
             seed_demo_seshes: false,
+            preview: false,
             daily_totals_path: None,
             board_snapshot_path: None,
             calendar_links_path: None,
@@ -257,6 +262,13 @@ impl AppConfig {
     #[must_use]
     pub const fn allows_dev_sign_in(&self) -> bool {
         matches!(self.mode, RunMode::Development)
+    }
+
+    /// Returns `true` when visitors who are not signed in become new guests. Only development
+    /// mode honours `SESH_PREVIEW`, so production always asks for an account.
+    #[must_use]
+    pub const fn signs_in_guests(&self) -> bool {
+        self.preview && self.allows_dev_sign_in()
     }
 }
 

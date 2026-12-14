@@ -1,6 +1,6 @@
 //! End-to-end HTTP tests across Sesh screens, privacy boundaries, and failure paths.
 
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
 use sesh::config::RunMode;
 use sesh::domain::{SeatCapacity, SeatId, Sesh, SeshId, Timestamp};
@@ -49,6 +49,14 @@ mod support {
             GoogleConfig::new(CLIENT_ID, "test-client-secret", "http://localhost")
                 .with_endpoints(&format!("{google}/authorize"), &format!("{google}/token")),
         );
+        app_from(config)
+    }
+
+    /// An app in `mode` with the preview setting on.
+    pub(crate) fn test_app_with_preview(mode: RunMode) -> TestApp {
+        let mut config = AppConfig::for_testing();
+        config.mode = mode;
+        config.preview = true;
         app_from(config)
     }
 
@@ -404,6 +412,71 @@ async fn dev_sign_in_does_not_exist_in_production() {
     assert!(
         !signin_page.contains("name=\"email\""),
         "the production sign-in screen has no email form"
+    );
+}
+
+#[tokio::test]
+async fn preview_signs_each_new_visitor_in_as_a_different_guest_except_in_production() {
+    // Arrange
+    let preview = support::test_app_with_preview(RunMode::Development);
+    let production = support::test_app_with_preview(RunMode::Production);
+    let session_of = |cookie: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_str(cookie).expect("a cookie is a valid header value"),
+        );
+        AuthSession::from_headers(&headers, &preview.secret, Timestamp::now())
+    };
+
+    // Act
+    let first = preview.get("/signin?next=%2Fyou", None).await;
+    let second = preview.get("/signin", None).await;
+    let first_cookie = support::set_cookie(&first, "sesh_session");
+    let second_cookie = support::set_cookie(&second, "sesh_session");
+    let returning = preview
+        .get("/signin?next=%2Fyou", Some(&first_cookie))
+        .await;
+    let you_tab = support::body_text(preview.get("/you", Some(&first_cookie)).await).await;
+    let production_visit = production.get("/signin", None).await;
+
+    // Assert
+    assert_eq!(
+        support::location(&first),
+        "/welcome?next=/you",
+        "a new visitor skips the sign-in screen for the explainer, then goes where they were headed"
+    );
+    let first_guest = session_of(&first_cookie).expect("the first visitor is signed in");
+    let second_guest = session_of(&second_cookie).expect("the second visitor is signed in");
+    assert_ne!(
+        first_guest.user_id, second_guest.user_id,
+        "every new visitor is a different person, so nobody inherits another guest's seats"
+    );
+    assert!(
+        !first_guest.first_name.as_str().is_empty(),
+        "a guest has a first name to show the people they meet"
+    );
+    assert_eq!(
+        support::location(&returning),
+        "/you",
+        "a returning guest goes straight on"
+    );
+    assert!(
+        returning.headers().get(header::SET_COOKIE).is_none(),
+        "a returning guest stays the same person"
+    );
+    assert!(
+        you_tab.contains("A guest in this preview") && !you_tab.contains("Google account"),
+        "the You tab says the person is a guest, not signed in with an account"
+    );
+    assert_eq!(
+        production_visit.status(),
+        StatusCode::OK,
+        "production shows its sign-in screen whatever the setting says"
+    );
+    assert!(
+        production_visit.headers().get(header::SET_COOKIE).is_none(),
+        "production never signs in someone without an account"
     );
 }
 

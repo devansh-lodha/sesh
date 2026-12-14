@@ -19,6 +19,24 @@
       "port": 4000
     },
     {
+      "name": "sesh-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "HOST=127.0.0.1",
+        "SESH_DEV=1",
+        "SESH_DEMO_SESHES=1",
+        "SESH_PREVIEW=1",
+        "SESH_SNAPSHOT_PATH=target/browser-pass/board_snapshot.json",
+        "SESH_DAILY_TOTALS_PATH=target/browser-pass/daily_totals.json",
+        "cargo",
+        "run",
+        "--",
+        "--port",
+        "4000"
+      ],
+      "port": 4000
+    },
+    {
       "name": "sesh-empty",
       "runtimeExecutable": "env",
       "runtimeArgs": [

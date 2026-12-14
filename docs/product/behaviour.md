@@ -172,7 +172,7 @@ The Google Calendar and Outlook choices say they use the calendar's usual remind
 
 ## You
 
-The You screen is titled with your display name and says you are signed in with your IITGN Google account, never showing the email. It holds:
+The You screen is titled with your display name and says you are signed in with your IITGN Google account, or in a public preview that you are a guest, never showing the email. It holds:
 
 - Your seshes, your seat, and your asks.
 - The name others see: any single word, up to 40 characters, your Google first name until changed.
@@ -185,7 +185,7 @@ The You screen is titled with your display name and says you are signed in with 
 
 ## Screens
 
-1. Sign in: Continue with Google for IITGN accounts. Development builds also offer an email form. Inside other apps' built-in browsers, where Google refuses sign-in, the screen says so and offers to open the link in a real browser.
+1. Sign in: Continue with Google for IITGN accounts. Development builds also offer an email form. A public preview, a development build with `SESH_PREVIEW` on, skips this screen: each new visitor becomes a guest with a made-up first name. Inside other apps' built-in browsers, where Google refuses sign-in, the screen says so and offers to open the link in a real browser.
 2. How Sesh works: shown once per device, and again from You. In a few lines each, it covers joining (On my way, Save me a seat, and Maybe), showing you came with the host's code, hosting (up to 3 seshes at once), asking for a sesh you want to learn, and keeping seshes in Google Calendar.
 3. Board: the urgent item, search with the Show menu once the board holds anything, live seshes, upcoming seshes, and asks.
 4. Post: Host and Ask modes, with the reminders, on one sheet.
