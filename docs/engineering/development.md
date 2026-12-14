@@ -54,6 +54,7 @@ Sesh is set up for Claude Code. Everything is plain text in the repo, so every c
 - `.claude/skills/record-decision`: records a product decision with its reasons and updates the notes it affects.
 - `.claude/skills/test-in-browser`: runs Sesh locally and tries every changed flow as two people, on phone and desktop, in Light and Dark.
 - `.claude/agents/test-breaker.md`: breaks one promise on purpose to see whether the tests notice, then restores the code.
+- `.claude/launch.json`: starts Sesh on port 4000 for the browser pane in Claude's desktop app, as `sesh` with sample seshes or `sesh-empty` with an empty board.
 
 ## From branch to live
 
