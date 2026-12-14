@@ -455,7 +455,7 @@ async fn get_signin(
     }
     if state.config().signs_in_guests() {
         match AuthSession::new_guest(&state.config().hmac_secret) {
-            Ok(guest) => return signed_in_as(&state, &guest, &headers, next),
+            Ok(guest) => return welcome_guest(&state, &guest, &headers, next),
             // Every made-up name is valid, so this never happens; the form still works.
             Err(err) => tracing::error!(error = %err, "failed to make a preview guest"),
         }
@@ -637,6 +637,43 @@ fn signed_in_as(
         .into_response()
 }
 
+/// Signs a preview guest in. A first visit gets the explainer in this same response, not
+/// after a redirect: a client that keeps no cookies, such as a chat app building a link
+/// preview, would otherwise bounce between sign-in and the explainer, and here it reads
+/// Sesh's own card instead.
+fn welcome_guest(
+    state: &AppState,
+    guest: &AuthSession,
+    headers: &HeaderMap,
+    next: &str,
+) -> Response {
+    if auth::cookie_value(headers, WELCOMED_COOKIE) == Some("1") {
+        return signed_in_as(state, guest, headers, next);
+    }
+    let config = state.config();
+    let session = guest.to_set_cookie_header(&config.hmac_secret, Timestamp::now(), config.mode);
+    (
+        AppendHeaders([
+            (header::SET_COOKIE, session),
+            (header::SET_COOKIE, welcomed_cookie(config.mode)),
+        ]),
+        Html(views::auth::render_welcome_screen(
+            next,
+            theme_of(headers),
+            Some(&config.public_url),
+        )),
+    )
+        .into_response()
+}
+
+/// Remembers for a year that this device has seen How Sesh works.
+fn welcomed_cookie(mode: RunMode) -> String {
+    format!(
+        "{WELCOMED_COOKIE}=1; Path=/; Max-Age=31536000; SameSite=Lax{}",
+        auth::secure_attribute(mode)
+    )
+}
+
 async fn get_welcome(
     State(state): State<AppState>,
     _session: AuthSession,
@@ -644,13 +681,13 @@ async fn get_welcome(
     Query(query): Query<NextQuery>,
 ) -> Response {
     let next = auth::safe_next(query.next.as_deref());
-    let cookie = format!(
-        "{WELCOMED_COOKIE}=1; Path=/; Max-Age=31536000; SameSite=Lax{}",
-        auth::secure_attribute(state.config().mode)
-    );
     (
-        [(header::SET_COOKIE, cookie)],
-        Html(views::auth::render_welcome_screen(next, theme_of(&headers))),
+        [(header::SET_COOKIE, welcomed_cookie(state.config().mode))],
+        Html(views::auth::render_welcome_screen(
+            next,
+            theme_of(&headers),
+            None,
+        )),
     )
         .into_response()
 }

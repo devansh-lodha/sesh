@@ -434,17 +434,30 @@ async fn preview_signs_each_new_visitor_in_as_a_different_guest_except_in_produc
     let second = preview.get("/signin", None).await;
     let first_cookie = support::set_cookie(&first, "sesh_session");
     let second_cookie = support::set_cookie(&second, "sesh_session");
+    let first_status = first.status();
+    let first_page = support::body_text(first).await;
     let returning = preview
         .get("/signin?next=%2Fyou", Some(&first_cookie))
+        .await;
+    let seen_explainer = preview
+        .get("/signin?next=%2Fyou", Some("sesh_welcomed=1"))
         .await;
     let you_tab = support::body_text(preview.get("/you", Some(&first_cookie)).await).await;
     let production_visit = production.get("/signin", None).await;
 
     // Assert
     assert_eq!(
-        support::location(&first),
-        "/welcome?next=/you",
-        "a new visitor skips the sign-in screen for the explainer, then goes where they were headed"
+        first_status,
+        StatusCode::OK,
+        "a new visitor gets the explainer in the first response, so a client that keeps no cookies is never bounced between sign-in and the explainer"
+    );
+    assert!(
+        first_page.contains("How Sesh works") && first_page.contains(r#"href="/you""#),
+        "the explainer comes instead of a sign-in screen, then goes where the visitor was headed"
+    );
+    assert!(
+        first_page.contains(r#"<meta property="og:title" content="Sesh">"#),
+        "a chat app building a link preview reads Sesh's own card"
     );
     let first_guest = session_of(&first_cookie).expect("the first visitor is signed in");
     let second_guest = session_of(&second_cookie).expect("the second visitor is signed in");
@@ -464,6 +477,15 @@ async fn preview_signs_each_new_visitor_in_as_a_different_guest_except_in_produc
     assert!(
         returning.headers().get(header::SET_COOKIE).is_none(),
         "a returning guest stays the same person"
+    );
+    assert_eq!(
+        support::location(&seen_explainer),
+        "/you",
+        "a new guest who has seen the explainer on this device goes straight on"
+    );
+    assert!(
+        !support::set_cookie(&seen_explainer, "sesh_session").is_empty(),
+        "a new guest who has seen the explainer is still signed in on the way"
     );
     assert!(
         you_tab.contains("A guest in this preview") && !you_tab.contains("Google account"),

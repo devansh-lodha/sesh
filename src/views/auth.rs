@@ -105,10 +105,13 @@ pub fn render_signin_screen(
     )
 }
 
-/// Renders the one-time explanation shown after the first sign-in on a device. `next` is
-/// already validated.
+/// Renders the one-time explanation shown after the first sign-in on a device.
+///
+/// `next` is already validated. With `link_preview`, the page also carries Sesh's own card
+/// for chat apps, as the sign-in page does, since a public preview shows it in place of
+/// sign-in.
 #[must_use]
-pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
+pub fn render_welcome_screen(next: &str, theme: Theme, link_preview: Option<&str>) -> String {
     // One line per feature people miss when nobody tells them it exists. Kept short: this
     // is a map of the app, and each screen explains the rest when it is used.
     let row = |symbol: &str, title: &str, sub: &str| {
@@ -183,8 +186,10 @@ pub fn render_welcome_screen(next: &str, theme: Theme) -> String {
     );
 
     let ctx = PageContext::new(Timestamp::now(), 0, &[]).with_theme(theme);
-    render_page(
-        &Page::new("How Sesh works", Chrome::Hidden, Live::Off, ctx, &body)
-            .with_main_class("main-narrow main-center"),
-    )
+    let mut page = Page::new("How Sesh works", Chrome::Hidden, Live::Off, ctx, &body)
+        .with_main_class("main-narrow main-center");
+    if let Some(public_url) = link_preview {
+        page = page.with_link_preview(public_url);
+    }
+    render_page(&page)
 }
