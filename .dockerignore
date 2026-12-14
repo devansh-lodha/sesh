@@ -1,0 +1,8 @@
+# Only what the build needs. An allowlist keeps everything else, including local-only folders,
+# out of the image without naming it here.
+*
+!Cargo.toml
+!Cargo.lock
+!.cargo/
+!src/
+!assets/

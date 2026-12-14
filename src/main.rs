@@ -106,9 +106,18 @@ async fn main() -> ExitCode {
 }
 
 fn init_tracing() {
+    use std::io::IsTerminal as _;
+
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info"));
-    drop(tracing_subscriber::fmt().with_env_filter(filter).try_init());
+    // Colour codes only help a terminal; in `docker logs` and the journal they are noise.
+    let colour = std::io::stdout().is_terminal();
+    drop(
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(colour)
+            .try_init(),
+    );
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM where the platform has it (how containers and process
