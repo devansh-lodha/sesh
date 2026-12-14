@@ -124,7 +124,11 @@ pub fn build_router(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn(refuse_cross_site_posts))
         .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http());
+        // Spans name the path only. A query string can hold a one-time sign-in code, such as
+        // Google's on the callback, which must never reach a log, even with debug logging on.
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::debug_span!("request", method = %request.method(), path = %request.uri().path())
+        }));
     with_security_headers(router, production).with_state(state)
 }
 
