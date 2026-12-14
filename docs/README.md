@@ -32,7 +32,7 @@ Each note answers one question. Read them in this order for the whole picture, o
 - [engineering/architecture.md](engineering/architecture.md): modules, the rules engine, live updates, restarts, and calendar sync.
 - [engineering/testing.md](engineering/testing.md): test layers, how tests map to SPEC.md, and how we check they are honest.
 - [engineering/development.md](engineering/development.md): running locally, configuration, testing as two people, agent setup, and the branch and pull request workflow.
-- [engineering/operations.md](engineering/operations.md): hosting, deploys, rollback, secrets, files on disk, and the handover to InsIIT.
+- [engineering/operations.md](engineering/operations.md): running Sesh today from its container image, how the pilot ran and deployed, retiring it, secrets, and files on disk.
 
 ## Journal
 

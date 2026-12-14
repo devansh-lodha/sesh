@@ -266,7 +266,7 @@ The moments that matter are covered without push. The phone's own calendar remin
 
 Instead of choosing between taking a seat and saying nothing.
 
-A reviewer who used the live app asked for a way to say "I may join" without breaking fixed seat counts ([#20](https://github.com/devansh-lodha/cs437-saab-hack/issues/20)). Anyone can tap Maybe on a live or upcoming sesh. A maybe holds no seat, and only the host sees how many maybes there are, never who. A maybe ends 30 minutes after it is said, or 30 minutes after an upcoming sesh starts, and taking a seat clears it. A person can hold three at a time, never on their own sesh, a full one, or one they were removed from. Maybes hear if the sesh is cancelled or ends early.
+A reviewer who used the live app asked for a way to say "I may join" without breaking fixed seat counts ([#20](https://github.com/devansh-lodha/sesh/issues/20)). Anyone can tap Maybe on a live or upcoming sesh. A maybe holds no seat, and only the host sees how many maybes there are, never who. A maybe ends 30 minutes after it is said, or 30 minutes after an upcoming sesh starts, and taking a seat clears it. A person can hold three at a time, never on their own sesh, a full one, or one they were removed from. Maybes hear if the sesh is cancelled or ends early.
 
 It does three jobs. It lets an unsure person signal interest without taking a seat, which matters now that seats are capped and half are held for check-in. It reassures hosts: 15% of students with something to show worry nobody would come, and "3 maybe" is often what gets a host to show up. And it is the smallest possible first step, since the host sees a count, never a name. The one risk, a public popularity number like "interested" on event pages, is avoided by showing the count only to the host.
 
@@ -294,7 +294,7 @@ Sesh has no teacher or learner roles. A sesh is an activity, and who teaches who
 
 Instead of Reserve a seat, Seat reserved, Cancel seat, and "3 seats left".
 
-The app now says Save me a seat, Seat saved, Can't make it, and Room for 3. Words frame the act: booking words turn joining a group into a transaction, while these are what friends say to each other. The post form also says the count is for others, not counting the host, after a reviewer could not tell ([#18](https://github.com/devansh-lodha/cs437-saab-hack/issues/18)). Deficit words such as help, struggling, and tutor stay out as well.
+The app now says Save me a seat, Seat saved, Can't make it, and Room for 3. Words frame the act: booking words turn joining a group into a transaction, while these are what friends say to each other. The post form also says the count is for others, not counting the host, after a reviewer could not tell ([#18](https://github.com/devansh-lodha/sesh/issues/18)). Deficit words such as help, struggling, and tutor stay out as well.
 
 ### 45. The Resource Booking System, by name
 
@@ -306,7 +306,7 @@ The posting reminder names the institute's service correctly and links to https:
 
 Instead of a campus map with optional pins on the board and on each sesh.
 
-A reviewer suggested a 2D or 3D map of where seshes are ([#21](https://github.com/devansh-lodha/cs437-saab-hack/issues/21)), and a teammate built a working 2D version ([#27](https://github.com/devansh-lodha/cs437-saab-hack/pull/27)) that never read anyone's location. Tested against what Sesh is for, maps stay out.
+A reviewer suggested a 2D or 3D map of where seshes are ([#21](https://github.com/devansh-lodha/sesh/issues/21)), and a teammate built a working 2D version ([#27](https://github.com/devansh-lodha/sesh/pull/27)) that never read anyone's location. Tested against what Sesh is for, maps stay out.
 
 - Distance decides who meets whom. People mostly form ties with whoever is physically nearest, and contact drops off sharply with distance. A map invites picking the nearest sesh, which on a residential campus means your own hostel or department, the very circles Sesh exists to cross. The list leads with what someone is doing; a map leads with where.
 - Places identify people. Research on location data shows that a few time-stamped places are enough to single out most individuals. A live map of who gathers where, all day and easy to screenshot, builds that record even when no single pin looks sensitive.
@@ -319,7 +319,7 @@ A reviewer suggested a 2D or 3D map of where seshes are ([#21](https://github.co
 
 ### 47. No history inside Sesh
 
-Instead of an opt-in list of past seshes kept in the browser ([#19](https://github.com/devansh-lodha/cs437-saab-hack/issues/19), built in [#23](https://github.com/devansh-lodha/cs437-saab-hack/pull/23)).
+Instead of an opt-in list of past seshes kept in the browser ([#19](https://github.com/devansh-lodha/sesh/issues/19), built in [#23](https://github.com/devansh-lodha/sesh/pull/23)).
 
 A reviewer suggested letting people keep a history of their seshes, with notes and photos, unless keeping nothing was deliberate. It is deliberate, and entry 48 meets the need in the person's own calendar instead.
 
@@ -340,7 +340,7 @@ Entries name no one. There are no host names and no "how to find" notes, so the 
 
 ### 49. Add to calendar picks the right path on each device
 
-Instead of the same menu of choices everywhere ([#29](https://github.com/devansh-lodha/cs437-saab-hack/issues/29)).
+Instead of the same menu of choices everywhere ([#29](https://github.com/devansh-lodha/sesh/issues/29)).
 
 For people not using the automatic calendar, each sesh keeps an Add to calendar button. On an iPhone, iPad, or Mac it opens the device's calendar with the event and its 10-minute alert. On Android it opens Google Calendar with the event filled in. On other computers it offers Google, Outlook, or a file for any other calendar. The Google and Outlook links cannot set a reminder, so the menu says they use the person's usual one rather than promising an alert they cannot deliver.
 
@@ -384,7 +384,7 @@ Two cases needed care. A live sesh is for now: someone sitting in a long one lea
 
 Instead of three lines on posting, walking over, and putting the phone away.
 
-In his user session, Arjun joined an upcoming sesh and tapped I'd join on an ask, then said the features were not apparent: he found asks only by scrolling to the bottom, did not know he could ask for a sesh, and learned that Sesh can keep his seshes in Google Calendar only by stumbling on You. The three-line welcome described posting, though, as he put it, most people will join, or host when someone asks.
+In his user session, Aditya joined an upcoming sesh and tapped I'd join on an ask, then said the features were not apparent: he found asks only by scrolling to the bottom, did not know he could ask for a sesh, and learned that Sesh can keep his seshes in Google Calendar only by stumbling on You. The three-line welcome described posting, though, as he put it, most people will join, or host when someone asks.
 
 How Sesh works now covers, in a sentence or two each, joining with On my way, Save me a seat, and Maybe; the arrival code; posting and the three-sesh limit; asking; Google Calendar; and sharing. It is still shown once per device and opens again from You. The case against is a longer first screen before the board. It loses because Continue is always one tap away, each row is a short title and a sentence or two under one of three headings, and each screen still explains itself when it is used, so the welcome is a map of the app, not a manual.
 
@@ -392,7 +392,7 @@ How Sesh works now covers, in a sentence or two each, joining with On my way, Sa
 
 Instead of search only from five items, and no other way to narrow the board.
 
-In the user sessions, Abhinav looked for search on a board of four items and found none, and asked for filters by topic: study, sports, music. Arjun found asks only by scrolling past every sesh. So search now appears as soon as the board holds anything, and a Show menu beside it narrows the board to Live, Today, Later, or Asked for, each with how many it holds.
+In the user sessions, Varun looked for search on a board of four items and found none, and asked for filters by topic: study, sports, music. Aditya found asks only by scrolling past every sesh. So search now appears as soon as the board holds anything, and a Show menu beside it narrows the board to Live, Today, Later, or Asked for, each with how many it holds.
 
 The choices narrow by time, never by topic or by person. A topic filter works only if every host files a sesh under a category first, which is the form entry 8 refused: one free-text line that asks nobody to label what they know. Time sorts nobody into a circle, so the board stays one board for every account (entry 2). The case against is one more control on a calm board. It loses because the menu is a single button that names its choice and starts at All, and an empty board shows neither search nor the menu.
 
@@ -404,3 +404,10 @@ Share passes a sesh into a person's own groups, mostly WhatsApp, where a bare li
 
 The card never shows the sesh. The app that builds a preview fetches the link without signing in, and a card with the sesh's line, place, or host would show it to everyone in the group, IITGN or not, while the board is for signed-in IITGN accounts only (entry 2). The case against is that a generic card says less about the sesh. It loses because the text the person shares carries the line, by their own choice, and the card only has to say what Sesh is.
 
+### 58. The pilot ends, and Sesh stays public as a demo
+
+Instead of moving Sesh into InsIIT (entry 52), or leaving it running with nobody to answer for it.
+
+Nobody on the team can run Sesh after leaving IITGN. A move into InsIIT would still need someone on campus to look after it, answer requests, and hold the boundaries in [principles.md](principles.md), and nobody is left to do that. A live service with nobody responsible for it is worse than none, so the pilot ends: the server and its data are deleted, the Google project that held calendar access is shut down, and the domain lapses. Sign-in through InsIIT, built for the move, was never merged.
+
+The code stays public as a finished project, and a demo keeps it usable. A container image holding only the static binary, 4.8 MB in all, runs Sesh in development mode with sample seshes, on a laptop with one `docker run` or on a free host that sleeps when nobody visits. The binary is built against musl, whose memory allocator served about 25,000 to 30,000 board pages a second on one CPU, against about 35,000 for the usual glibc build; a demo needs neither, so the image 22 times smaller wins. The case against a demo is that its board has no real people on it. It loses because every rule the pilot ran on is still in the code and its tests, and anyone can watch them work.

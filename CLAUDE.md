@@ -1,6 +1,6 @@
 # Sesh
 
-Sesh is a live board for IIT Gandhinagar. Anyone posts what they are doing and where, or asks for a sesh on something they want to learn; others walk over to join, and the app steps back once they meet. It is one Rust binary (axum, server-rendered HTML, no database), live at https://seshx.app.
+Sesh is a live board for IIT Gandhinagar. Anyone posts what they are doing and where, or asks for a sesh on something they want to learn; others walk over to join, and the app steps back once they meet. It is one Rust binary (axum, server-rendered HTML, no database). It ran as a live pilot at seshx.app in November and December 2026; the repository is now an archive, and a demo runs from its container image.
 
 Keep this file lean. Add or change its rules only with the user's explicit approval.
 
@@ -43,7 +43,7 @@ Sesh exists to start in-person meetings and then step back. Every change keeps t
 2. For any change in behaviour, add the statement to `SPEC.md` first (the next free S-number; IDs are never reused), then write a test that fails.
 3. Make the smallest clean change that passes, following `.claude/rules/`.
 4. Run the full check, then the test-in-browser skill on every changed flow at phone and desktop sizes.
-5. Open a pull request with a conventional-commit title. Another member reviews it before it merges, and every merge to `main` deploys.
+5. Open a pull request with a conventional-commit title. Another member reviews it before it merges.
 
 Use the new-feature skill for feature requests and the record-decision skill for product choices. Never edit or delete a test to make the suite pass; if a test is wrong, explain why in a reviewed pull request. Never commit secrets.
 

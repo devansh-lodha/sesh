@@ -309,7 +309,7 @@ Sesh descends from old campus practices: notice boards, office hours, open doors
 
 Educational film was abandoned because teachers lacked the skills to run equipment, upkeep was costly, projectors were missing when needed, and films did not fit timetables. Educational radio stayed marginal because of missing receivers, timetable clashes, poor reception, and content that did not match local teaching. Educational television failed partly because people outside education designed it and imposed it from above. Remote learning during the pandemic showed that removing physical presence costs peer contact, fieldwork, and the memory cues of real places, while adding screen fatigue and widening inequality.
 
-Sesh learns from each. It needs no equipment beyond a phone, fits any hour instead of a schedule, grew from student needs and user feedback, and pushes learning back into physical presence. The film lesson, upkeep, is its weakest point, so [decisions.md](decisions.md) entry 52 plans a handover to InsIIT that lets Sesh outlive its makers.
+Sesh learns from each. It needs no equipment beyond a phone, fits any hour instead of a schedule, grew from student needs and user feedback, and pushes learning back into physical presence. The film lesson, upkeep, proved its weakest point: with nobody left to run it, the pilot ended ([decisions.md](decisions.md), entry 58), and the code stays public for anyone who wants to build on it.
 
 ### The hype cycle
 

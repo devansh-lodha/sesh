@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.99.1"
 description = "A live board for IIT Gandhinagar where people post what they are doing and others walk over to join"
 readme = "README.md"
-repository = "https://github.com/devansh-lodha/cs437-saab-hack"
+repository = "https://github.com/devansh-lodha/sesh"
 license = "MIT"
 publish = false
 

@@ -18,7 +18,7 @@ Who is "we", and what right do we have to act? Two students with no authority ov
 
 - More screen time. Sesh limits it by stepping back once people meet: a timer, no feeds, no alerts.
 - Safety when meeting strangers. Only IITGN accounts can sign in, the posting screen asks for public spots, names stay hidden until someone commits, late-night seshes carry a reminder, and a host can remove anyone. [../product/safety.md](../product/safety.md) covers misuse in detail.
-- An empty board early on. Asks show demand before anyone hosts, and the handover to InsIIT would put Sesh in an app people already open.
+- An empty board early on. Asks show demand before anyone hosts.
 - Popular hosts getting crowded. A sesh holds at most 20 people, and half the seats stay open until check-in.
 - Seshes used to copy assessed work. The posting screen reminds people to follow their class and lab collaboration rules.
 - Asks nobody answers. They expire quietly after 7 days.
@@ -30,7 +30,7 @@ Who is "we", and what right do we have to act? Two students with no authority ov
 - Someone a host removes may feel rejected, and gets no reason. Removal covers one sesh and leaves no record, but the sting is real.
 - Hosts can face unwanted guests or harassment. Removal and IITGN-only sign-in limit this; they do not prevent it.
 - Faculty could be harmed if Sesh ever became expected, such as office hours moved onto it by policy. Sesh has no roles and nothing compulsory, which keeps that from being built in.
-- Everyone could be harmed if the institution or a platform took Sesh over and added metrics. The handover to InsIIT carries the boundaries for that reason ([decisions.md](decisions.md), entry 52).
+- Everyone could be harmed if the institution or a platform took Sesh over and added metrics. The boundaries in [principles.md](principles.md) are written down for that reason, so anyone who builds on Sesh inherits them.
 
 ### What changes in language does it promote?
 
@@ -38,7 +38,7 @@ Who is "we", and what right do we have to act? Two students with no authority ov
 
 ### What shifts in economic and political power could it cause?
 
-Two students run Sesh, and keeping no data limits what anyone can do with it, including us and the institution. Hosts gain a small, local power: removing someone from their own sesh. Nobody gains administrative power. Google gains a little, since sign-in, the optional calendar, and the feedback sheet run through it. The handover to InsIIT would move day-to-day control to its maintainers, which is why the boundaries travel with it.
+Two students run Sesh, and keeping no data limits what anyone can do with it, including us and the institution. Hosts gain a small, local power: removing someone from their own sesh. Nobody gains administrative power. Google gains a little, since sign-in, the optional calendar, and the feedback sheet run through it.
 
 ### What other uses might people make of it?
 
@@ -51,7 +51,7 @@ Two students run Sesh, and keeping no data limits what anyone can do with it, in
 
 ### What should be done with it?
 
-Use it to start small, in-person meetings across circles, then step back. Do not turn it into an events board, a social network, or a source of metrics. Today we decide what it becomes; after the handover, InsIIT's maintainers will, under the boundaries in [principles.md](principles.md).
+Use it to start small, in-person meetings across circles, then step back. Do not turn it into an events board, a social network, or a source of metrics. Whoever builds on it decides what it becomes, and the boundaries in [principles.md](principles.md) say what it should stay.
 
 ### Is this even a sensible way to think about education and technology?
 
@@ -87,13 +87,13 @@ What claims do we make? Modest ones: Sesh lowers the cost of a first meeting. It
 
 What meanings will users attach to it? Perhaps a study-group finder, a hangout board, or a way to find jams. Design nudges the meaning, through the 20-seat cap, the absence of feeds, and the timer-only screen, but people will decide.
 
-What helps or blocks it? Phones everyone carries, a campus culture of informal meetups, and InsIIT's reach help it. An empty board, the habit of WhatsApp, distrust of strangers, and upkeep after we leave block it.
+What helps or blocks it? Phones everyone carries and a campus culture of informal meetups help it. An empty board, the habit of WhatsApp, distrust of strangers, and upkeep after we leave block it.
 
 What evidence will count? Daily totals and user sessions ([../research/evaluation.md](../research/evaluation.md)). They show use and usability, not learning, so they cannot settle whether Sesh works in the deeper sense.
 
 ## A day in the life, five years on
 
-It is 2031. Meera, a second-year, opens InsIIT after dinner. Under Sesh, someone has posted "Trying out the new oscilloscope, Lab 2, until 10 PM. Room for 3." She taps On my way, walks over, and spends an hour learning to read waveforms from a fourth-year she had never met. Her phone shows a timer and nothing else. When she leaves, Sesh forgets the evening; her own calendar keeps a line saying she was there.
+It is 2031. Meera, a second-year, opens Sesh after dinner. Someone has posted "Trying out the new oscilloscope, Lab 2, until 10 PM. Room for 3." She taps On my way, walks over, and spends an hour learning to read waveforms from a fourth-year she had never met. Her phone shows a timer and nothing else. When she leaves, Sesh forgets the evening; her own calendar keeps a line saying she was there.
 
 In the other version, an institute platform absorbs Sesh and starts counting sesh attendance toward a participation score. Meera's advisor notices she joined only three seshes this month and asks why. She stops going, and so do her friends. The boundaries in [principles.md](principles.md), written into the handover, exist so that the first version is the one that happens.
 

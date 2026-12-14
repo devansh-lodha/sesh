@@ -1,92 +1,70 @@
 # Operations
 
-Where Sesh runs, how a merge becomes a deploy, how to roll back, where secrets and files live, and the plan to hand Sesh to InsIIT.
+How Sesh ran during its pilot, how the pilot is retired, and how to run Sesh today.
 
-## Where it runs
+## Running Sesh today
 
-- Sesh is live at https://seshx.app. The app is called Sesh; seshx.app is only the domain.
-- It runs on one Ubuntu 24.04 virtual machine. Caddy serves HTTPS, including HTTP/2 and HTTP/3 (UDP 443 is open), and forwards requests to Sesh on `127.0.0.1:3000`.
-- Sesh runs as the `sesh` systemd service (`deploy/sesh.service`) under an unprivileged `sesh` user. The unit is locked down: no new privileges, a read-only system, writes only to `/srv/sesh/data`, and an automatic restart if the process dies.
-- One small machine is enough. IITGN has about 3,000 people, few host at the same moment, and one core serves about 22,000 board pages a second.
-- This hosting is temporary. The machine runs on a team member's personal student cloud credits and the domain sits on a personal registrar account. Both move at the handover below.
+The container image holds nothing but Sesh's static binary, 4.8 MB in all. It runs as a non-root user and keeps its state in `/data`. CI publishes it to `ghcr.io/devansh-lodha/sesh` on every push to main, tagged with the commit, `main`, and `latest`.
 
-## How a merge becomes a deploy
+- On your own machine: `docker run --rm -p 3000:3000 -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 ghcr.io/devansh-lodha/sesh`, then open http://localhost:3000 and sign in with any `@iitgn.ac.in` address.
+- The public demo runs the same image in the same mode on a free host that sleeps when nobody visits. Its first page after a quiet spell can take about a minute, and every wake starts a fresh board with sample seshes. It sets its own `SESH_HMAC_SECRET`, so its cookies are not signed with the development key in this repo, and `SESH_PUBLIC_URL`, so shared links point at it. The host's own `PORT` works as is.
+- Development mode turns on the email sign-in and drops the HTTPS-only flag on cookies. It is for demos and testing, never for real people's data.
 
-1. A merge to `main` starts `.github/workflows/ci.yml`.
-2. The check job runs formatting, Clippy, the tests, and the docs build. If anything fails, nothing ships and the live site stays as it was.
-3. The deploy job builds the release binary, `sesh`, and copies it with `deploy/activate.sh` to `/srv/sesh/releases/<UTC time>-<short commit>/` over SSH.
-4. `activate.sh` points `/srv/sesh/current` at the new release, restarts the service, and polls `http://127.0.0.1:3000/health` for up to 15 seconds.
-5. If the health check fails, it switches back to the previous release and the run fails. It keeps the five newest releases.
+To run Sesh for real, use production mode: set `SESH_HMAC_SECRET`, an `https://` `SESH_PUBLIC_URL`, and the Google settings, and mount a volume at `/data` so the board and the counts survive restarts. The variables are in [development.md](development.md).
 
-The restart takes about a second, and the saved board means nobody loses a sesh or a seat. Each run appears under the repository's Actions tab.
+## The pilot
 
-The deploy job needs three repository secrets: `DEPLOY_HOST` (the server's name), `DEPLOY_KEY` (the private key for the `sesh` user), and `KNOWN_HOSTS` (the server's host keys, from `ssh-keyscan`).
+- Sesh ran as a live pilot at seshx.app in November and December 2026. The app is called Sesh; seshx.app was only the domain.
+- It ran on one Ubuntu 24.04 virtual machine on Azure, paid with a team member's student credits. Caddy served HTTPS, including HTTP/2 and HTTP/3, and forwarded requests to Sesh on `127.0.0.1:3000`.
+- Sesh ran as the `sesh` systemd service (`deploy/sesh.service`) under an unprivileged `sesh` user. The unit was locked down: no new privileges, a read-only system, writes only to `/srv/sesh/data`, and an automatic restart if the process died.
+- One small machine was enough. IITGN has about 3,000 people, few host at the same moment, and one core serves about 22,000 board pages a second.
 
-## Rolling back by hand
+## How a merge became a deploy
 
-As the `sesh` user on the server:
+1. A merge to `main` started `.github/workflows/ci.yml`.
+2. The check job ran formatting, Clippy, the tests, and the docs build. If anything failed, nothing shipped and the live site stayed as it was.
+3. The deploy job built the release binary, `sesh`, and copied it with `deploy/activate.sh` to `/srv/sesh/releases/<UTC time>-<short commit>/` over SSH.
+4. `activate.sh` pointed `/srv/sesh/current` at the new release, restarted the service, and polled `http://127.0.0.1:3000/health` for up to 15 seconds.
+5. If the health check failed, it switched back to the previous release and the run failed. It kept the five newest releases.
 
-```bash
-bash /srv/sesh/releases/<release>/activate.sh <release>
-```
+The restart took about a second, and the saved board meant nobody lost a sesh or a seat. The deploy job is gone from CI now; `deploy/` keeps the scripts, and `sudo bash deploy/setup.sh <domain>` still prepares a fresh Ubuntu server: Caddy, unattended upgrades, the `sesh` user and its folders, `/etc/sesh.env` with a fresh secret, and the service.
 
-## Setting up a new server
+## Retiring the pilot
 
-`sudo bash deploy/setup.sh <domain>` installs Caddy and unattended upgrades, creates the `sesh` user and its folders, writes the Caddy site, creates `/etc/sesh.env` with a fresh secret, installs the service, and lets the `sesh` user restart it. Afterwards, add the Google credentials and the feedback settings to `/etc/sesh.env`, and the deploy public key to `/home/sesh/.ssh/authorized_keys`.
+Nobody on the team can run Sesh after leaving IITGN, so the pilot ends ([decisions.md](../reasoning/decisions.md), entry 58). Retiring it takes six steps, in this order:
+
+1. Save `daily_totals.json`, the anonymous counts per day and the only data meant to last.
+2. Shut down the Google Cloud project. That deletes the OAuth client, after which Google refuses every calendar token Sesh holds, so nobody's calendar stays reachable. Each person's Sesh calendar stays in their own account.
+3. Archive the feedback sheet's Apps Script deployment, so its address stops taking notes.
+4. Delete the virtual machine with its disk, which holds the board and the calendar links, and its network pieces.
+5. Delete the deploy secrets: `DEPLOY_HOST`, `DEPLOY_KEY`, and `KNOWN_HOSTS`.
+6. Turn off the domain's renewal and remove its address record. seshx.app lapses on 3 November 2027.
 
 ## Secrets and configuration
 
-- Production settings live in `/etc/sesh.env`, mode 600, owned by root, following `deploy/sesh.env.example`. Real values never enter the repo. The variables are described in [development.md](development.md).
+- Production settings lived in `/etc/sesh.env`, mode 600, owned by root, following `deploy/sesh.env.example`. Real values never entered the repo.
 - Changing `SESH_HMAC_SECRET` signs everyone out and changes every arrival code, so change it only when no sesh is live.
 
 ## Google
 
-- The OAuth client belongs to a Google Cloud project whose consent screen is Internal to IITGN's Google organization. Any `iitgn.ac.in` account can sign in, and approve calendar access, without a Google app review.
-- The sign-in redirect address is `https://seshx.app/auth/google/callback`.
-- Calendar sync needs the Google Calendar API enabled on the same project. It returns through the same sign-in redirect address, so the client needs no new address.
+- The OAuth client belonged to a Google Cloud project whose consent screen was Internal to IITGN's Google organization, so any `iitgn.ac.in` account could sign in, and approve calendar access, without a Google app review.
+- The sign-in redirect address was `https://seshx.app/auth/google/callback`. Calendar sync returned through the same address, with the Google Calendar API enabled on the same project.
 - IITGN's Google admin can restrict which apps reach calendars. Test calendar sync on a real account before relying on it.
 
 ## Feedback sheet
 
-- `deploy/feedback-sheet.gs` is created from inside the team's sheet (Extensions, then Apps Script) and deployed as a web app. Its address goes in `SESH_FEEDBACK_URL`.
-- The script adds a note only when the request carries the shared secret kept in its script properties, the same value as `SESH_FEEDBACK_SECRET`. It caps notes at 500 characters and stores each as plain text, never as a formula.
-- The feedback box exists for the pilot and goes away once the team calls Sesh stable.
+- `deploy/feedback-sheet.gs` was created from inside the team's sheet (Extensions, then Apps Script) and deployed as a web app. Its address went in `SESH_FEEDBACK_URL`.
+- The script added a note only when the request carried the shared secret kept in its script properties, the same value as `SESH_FEEDBACK_SECRET`. It capped notes at 500 characters and stored each as plain text, never as a formula.
 
 ## Files on disk
 
-- `/srv/sesh/data/daily_totals.json`: anonymous counts per day. Written atomically; an unreadable file is set aside, never overwritten.
-- `/srv/sesh/data/board_snapshot.json`: the live board, written at shutdown and deleted once the next start is listening. Ignored if older than 15 minutes.
-- `/srv/sesh/data/calendar_links.json`: the calendar link of each person with Google Calendar sync on, under their account ID. Created with mode 600, flushed to disk, and renamed into place on every change. A file that cannot be parsed is set aside; one that cannot be read at all is never overwritten, and sync for its links stays off until it is fixed. Deleting it turns sync off for everyone; Google keeps their Sesh calendars.
+- `daily_totals.json`: anonymous counts per day. Written atomically; an unreadable file is set aside, never overwritten.
+- `board_snapshot.json`: the live board, written at shutdown and deleted once the next start is listening. Ignored if older than 15 minutes.
+- `calendar_links.json`: the calendar link of each person with Google Calendar sync on, under their account ID. Created with mode 600, flushed to disk, and renamed into place on every change. A file that cannot be parsed is set aside; one that cannot be read at all is never overwritten, and sync for its links stays off until it is fixed. Deleting it turns sync off for everyone; Google keeps their Sesh calendars.
 
-Nothing else is written. Release folders hold only the binary and `activate.sh`.
+They sat in `/srv/sesh/data` on the pilot server and sit in `/data` in the container. Nothing else is written.
 
 ## Restarts and logs
 
-- systemd sends SIGTERM and waits up to 20 seconds. Sesh saves the totals and the board first, gives open requests a few seconds to finish, then exits.
-- Logs go to the system journal: `journalctl -u sesh`. `RUST_LOG=info` in production. Logs never contain emails, names, tokens, or cookies.
-
-## Handing Sesh to InsIIT
-
-After 17 Nov 2026, Sesh should move into InsIIT, the institute app maintained on campus, so that it outlives the people who built it and nobody has to keep a personal server running.
-
-What InsIIT has today:
-
-- A Rust backend on axum, the same framework as Sesh, with Postgres and Firebase sign-in.
-- An Expo app with approved events, a campus map, and push notifications.
-
-The plan:
-
-1. Agree the boundaries in writing before any code moves.
-2. Accept InsIIT's Firebase sign-in in place of Sesh's own Google flow, and derive the same anonymous account ID.
-3. Move Sesh's domain code into InsIIT's backend as a module, or run Sesh beside it on their host. Either way the board stays in memory; seshes never become database rows.
-4. Start with a Sesh tab that opens the web app inside InsIIT, and build native screens later.
-5. Decide which notices, if any, go through InsIIT's push, under the same boundaries.
-6. Retire the personal machine, and point the domain at InsIIT or let it lapse.
-
-The handover carries the boundaries in [reasoning/principles.md](../reasoning/principles.md). The ones most at risk inside a larger platform:
-
-- No admin view of seshes, seats, maybes, or asks, and no moderation dashboard.
-- No analytics, attendance, or participation records, for anyone, the institution included.
-- Nothing about a person outlives their sesh: no stored emails, no history, no record of who met whom.
-- No location, and no seshes on the campus map.
-- Events and seshes stay separate: events are approved announcements, while seshes are informal and need no approval.
+- On SIGTERM, which systemd and container hosts send before stopping, Sesh saves the totals and the board, gives open requests a few seconds to finish, then exits.
+- Logs went to the system journal on the pilot server and go to standard output in the container, with `RUST_LOG=info`. Logs never contain emails, names, tokens, or cookies, and request spans name the path only, so a sign-in code in a query string never reaches a log.

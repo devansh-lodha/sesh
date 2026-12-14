@@ -20,8 +20,8 @@ What Sesh does not solve, what we accept and why, and what evidence would change
 - An English interface. Descriptions can be in any language or script.
 - Physical access. Whether a spot has stairs depends on what the host writes in "how to find you"; Sesh has no field for it, since it avoids categories.
 - Dependence on Google. Sign-in, the optional calendar, and the feedback sheet run through Google. IITGN already runs on Google accounts, so sign-in adds no new party, and the other two are optional or anonymous.
-- A small, student-run service. Sesh runs on one server and a domain in a team member's personal accounts, and nobody on the team will maintain it after the semester. The handover to InsIIT is meant to fix this ([decisions.md](decisions.md), entry 52); until then, Sesh depends on us.
-- An empty board early on. Asks and InsIIT's reach help, but nothing guarantees activity.
+- A small, student-run service. Sesh ran on one server and a domain in a team member's personal accounts, and nobody on the team could maintain it after leaving IITGN, so the pilot ended ([decisions.md](decisions.md), entry 58).
+- An empty board early on. Asks help, but nothing guarantees activity.
 - No data on who benefits. Sesh keeps nothing about people, so we cannot tell whether it reaches people outside established circles ([../research/evaluation.md](../research/evaluation.md)).
 - The survey's limits. It is self-selected, covers 64 students and 4 faculty, has small subgroups, and cannot show cause and effect ([../research/survey.md](../research/survey.md)).
 
@@ -30,7 +30,7 @@ What Sesh does not solve, what we accept and why, and what evidence would change
 | If we see | We would reconsider |
 | --- | --- |
 | People in user sessions fail to find seshes from the typed place | How places are shown, starting with clearer wording, before any map |
-| Hosts often miss Still here? or Can't find host because the app is closed | Push through InsIIT's existing channel, limited to host prompts |
+| Hosts often miss Still here? or Can't find host because the app is closed | Push limited to host prompts, through an app people already keep open |
 | Asks pile up unanswered | How asks are shown, how long they last, or whether they belong at all |
 | Hosts dislike holding half the seats for check-in | The share held back |
 | Many seats are taken but few people arrive | The 15-minute hold or the arrival flow |
