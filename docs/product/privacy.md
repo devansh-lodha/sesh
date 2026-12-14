@@ -2,6 +2,8 @@
 
 Everything Sesh knows about people, where it lives, how long it lasts, and who sees it. The rule behind every row: Sesh keeps only what a live sesh needs, deletes it when the sesh ends, and keeps anonymous daily counts to report on the pilot. Why that rule exists is in [reasoning/principles.md](../reasoning/principles.md).
 
+The pilot ended on 14 December 2026. Its server was deleted with everything on it, the board and every calendar link included, and the Google project behind sign-in and calendar access was shut down. Only the anonymous daily counts were kept.
+
 ## What Sesh holds
 
 The live board lives in the server's memory. Nothing about a sesh, seat, maybe, or ask is written to disk while it runs, apart from the saved board described below.

@@ -63,12 +63,13 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - Kept from that work: a container image holding only the static binary, 4.8 MB, which CI publishes to `ghcr.io/devansh-lodha/sesh` for the demo and for `docker run`. Request spans in the logs now name the path only, so a sign-in code in a query string never reaches a log.
 - The deploy job is gone from CI. `deploy/` keeps how the pilot ran, and [engineering/operations.md](engineering/operations.md) lists the six steps that retire it.
 - USERS.md, and the entries that cite its sessions, now use changed names. Older commits, issues, and pull requests keep the real ones.
-- The README is now a landing page built from the slides, with its images in `docs/images/`.
+- The README is now a landing page, with screens of the app composed for it in `docs/images/`.
 - Full check: formatting, Clippy, 144 tests, and the docs build, all passing.
+- Retired the pilot the same day: saved the counts, shut down the Google Cloud project, archived the feedback script, deleted the Azure virtual machine with its disk, deleted the deploy secrets, and turned off the domain's renewal. seshx.app now resolves to a parking server and lapses on 3 Nov 2027.
+- The anonymous counts are not reported as use. Sesh was never announced widely, so they mostly record our own testing and demos.
 
 ## Open threads
 
-- Retire the pilot: the six steps in [engineering/operations.md](engineering/operations.md).
 - Put the demo's address in the README and in the repository's About, then archive the repository.
 
 Left open when the project ended:

@@ -1,6 +1,6 @@
 # Operations
 
-How Sesh ran during its pilot, how the pilot is retired, and how to run Sesh today.
+How to run Sesh today, how it ran during its pilot, and how the pilot was retired.
 
 ## Running Sesh today
 
@@ -14,7 +14,7 @@ To run Sesh for real, use production mode: set `SESH_HMAC_SECRET`, an `https://`
 
 ## The pilot
 
-- Sesh ran as a live pilot at seshx.app in November and December 2026. The app is called Sesh; seshx.app was only the domain.
+- Sesh ran as a live pilot at seshx.app from 3 November to 14 December 2026. The app is called Sesh; seshx.app was only the domain.
 - It ran on one Ubuntu 24.04 virtual machine on Azure, paid with a team member's student credits. Caddy served HTTPS, including HTTP/2 and HTTP/3, and forwarded requests to Sesh on `127.0.0.1:3000`.
 - Sesh ran as the `sesh` systemd service (`deploy/sesh.service`) under an unprivileged `sesh` user. The unit was locked down: no new privileges, a read-only system, writes only to `/srv/sesh/data`, and an automatic restart if the process died.
 - One small machine was enough. IITGN has about 3,000 people, few host at the same moment, and one core serves about 22,000 board pages a second.
@@ -31,14 +31,14 @@ The restart took about a second, and the saved board meant nobody lost a sesh or
 
 ## Retiring the pilot
 
-Nobody on the team can run Sesh after leaving IITGN, so the pilot ends ([decisions.md](../reasoning/decisions.md), entry 58). Retiring it takes six steps, in this order:
+Nobody on the team could run Sesh after leaving IITGN, so the pilot ended on 14 December 2026 ([decisions.md](../reasoning/decisions.md), entry 58). Retiring it took six steps, in this order:
 
-1. Save `daily_totals.json`, the anonymous counts per day and the only data meant to last.
-2. Shut down the Google Cloud project. That deletes the OAuth client, after which Google refuses every calendar token Sesh holds, so nobody's calendar stays reachable. Each person's Sesh calendar stays in their own account.
-3. Archive the feedback sheet's Apps Script deployment, so its address stops taking notes.
-4. Delete the virtual machine with its disk, which holds the board and the calendar links, and its network pieces.
-5. Delete the deploy secrets: `DEPLOY_HOST`, `DEPLOY_KEY`, and `KNOWN_HOSTS`.
-6. Turn off the domain's renewal and remove its address record. seshx.app lapses on 3 November 2027.
+1. Saved `daily_totals.json`, the anonymous counts per day and the only data meant to last.
+2. Shut down the Google Cloud project. That deleted the OAuth client, after which Google refuses every calendar token Sesh held, so nobody's calendar stays reachable. Each person's Sesh calendar stays in their own account.
+3. Archived the feedback sheet's Apps Script deployment, so its address stopped taking notes.
+4. Deleted the virtual machine with its disk, which held the board and the calendar links, and its network pieces.
+5. Deleted the deploy secrets: `DEPLOY_HOST`, `DEPLOY_KEY`, and `KNOWN_HOSTS`.
+6. Turned off the domain's renewal and removed its address record. seshx.app lapses on 3 November 2027.
 
 ## Secrets and configuration
 
