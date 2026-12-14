@@ -39,7 +39,7 @@ CSS, JS, and icons are compiled into the binary, so restart the server after edi
 
 Production values live in the server's environment file, never in the repo; see [operations.md](operations.md).
 
-To run the container image instead: `docker build -t sesh .`, then `docker run --rm -p 3000:3000 --read-only -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 sesh`, and open http://localhost:3000. The published image works the same way as `ghcr.io/devansh-lodha/sesh`. The image keeps its state in `/data`, so mount a volume there to keep the board across restarts.
+To run the container image instead: `docker build -t sesh .`, then `docker run --rm -p 3000:3000 --read-only -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 sesh`, and open http://localhost:3000. The published image works the same way as `ghcr.io/devansh-lodha/sesh`; on Apple Silicon, add `--platform linux/amd64`, since it is built for x86-64 only. The image keeps its state in `/data`, so mount a volume there to keep the board across restarts.
 
 ## Agent setup
 

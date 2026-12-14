@@ -66,6 +66,8 @@ What happened, newest last. Each entry says what changed, what is open, and what
 - The README is now a landing page, with screens of the app composed for it in `docs/images/`.
 - Full check: formatting, Clippy, 144 tests, and the docs build, all passing.
 - Retired the pilot the same day: saved the counts, shut down the Google Cloud project, archived the feedback script, deleted the Azure virtual machine with its disk, deleted the deploy secrets, and turned off the domain's renewal. seshx.app now resolves to a parking server and lapses on 3 Nov 2027.
+- Free hosts for the demo, checked against their own pages: Render asks for a card even for free services, Hugging Face's Docker Spaces need a paid plan, Koyeb and Northflank want a card, and Streamlit runs only Python apps. Back4App's free containers need no card and block instead of charging past the free limits. `deploy/demo/Dockerfile` lets a host build the demo by pulling the published image.
+- The published image is x86-64 only, so `docker run` needs `--platform linux/amd64` on Apple Silicon. Checked on an M-series Mac: without the flag it fails, with it the app serves.
 - The anonymous counts are not reported as use. Sesh was never announced widely, so they mostly record our own testing and demos.
 
 ## Open threads

@@ -4,10 +4,10 @@ How to run Sesh today, how it ran during its pilot, and how the pilot was retire
 
 ## Running Sesh today
 
-The container image holds nothing but Sesh's static binary, 4.8 MB in all. It runs as a non-root user and keeps its state in `/data`. CI publishes it to `ghcr.io/devansh-lodha/sesh` on every push to main, tagged with the commit, `main`, and `latest`.
+The container image holds nothing but Sesh's static binary, 4.8 MB in all. It runs as a non-root user and keeps its state in `/data`. CI publishes it to `ghcr.io/devansh-lodha/sesh` on every push to main, tagged with the commit, `main`, and `latest`. It is built for x86-64 only, so Apple Silicon Macs run it with `--platform linux/amd64`.
 
-- On your own machine: `docker run --rm -p 3000:3000 -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 ghcr.io/devansh-lodha/sesh`, then open http://localhost:3000 and sign in with any `@iitgn.ac.in` address.
-- The public demo runs the same image in the same mode on a free host that sleeps when nobody visits. Its first page after a quiet spell can take about a minute, and every wake starts a fresh board with sample seshes. It sets its own `SESH_HMAC_SECRET`, so its cookies are not signed with the development key in this repo, and `SESH_PUBLIC_URL`, so shared links point at it. The host's own `PORT` works as is.
+- On your own machine: `docker run --rm -p 3000:3000 --platform linux/amd64 -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 ghcr.io/devansh-lodha/sesh`, then open http://localhost:3000 and sign in with any `@iitgn.ac.in` address.
+- The public demo runs the same image in the same mode on a free container host, which builds `deploy/demo/Dockerfile`: it only pulls the published image and turns on development mode with sample seshes. The host's settings hold `SESH_HMAC_SECRET`, so its cookies are not signed with the development key in this repo, and `SESH_PUBLIC_URL`, so shared links point at it. Every restart starts a fresh board.
 - Development mode turns on the email sign-in and drops the HTTPS-only flag on cookies. It is for demos and testing, never for real people's data.
 
 To run Sesh for real, use production mode: set `SESH_HMAC_SECRET`, an `https://` `SESH_PUBLIC_URL`, and the Google settings, and mount a volume at `/data` so the board and the counts survive restarts. The variables are in [development.md](development.md).

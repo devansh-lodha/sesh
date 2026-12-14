@@ -65,12 +65,12 @@ Six people outside the team used the live app while we watched, and each session
 With [Docker](https://docs.docker.com/get-docker/):
 
 ```bash
-docker run --rm -p 3000:3000 \
+docker run --rm -p 3000:3000 --platform linux/amd64 \
   -e SESH_DEV=1 -e SESH_DEMO_SESHES=1 \
   ghcr.io/devansh-lodha/sesh
 ```
 
-Open http://localhost:3000 and sign in with any address ending in `@iitgn.ac.in`. In this mode any such address works, and nothing leaves your machine. To be a second person at the same time, open http://127.0.0.1:3000 in another tab, which keeps its own cookies.
+Open http://localhost:3000 and sign in with any address ending in `@iitgn.ac.in`. In this mode any such address works, and nothing leaves your machine. To be a second person at the same time, open http://127.0.0.1:3000 in another tab, which keeps its own cookies. The image is built for x86-64, and the platform flag lets Apple Silicon Macs run it too.
 
 With Rust, using the latest stable from https://rustup.rs:
 
@@ -84,7 +84,9 @@ Then open http://localhost:4000. Run the tests with `cargo test`.
 
 - [SPEC.md](SPEC.md): who Sesh is for, and every rule with its tests.
 - [USERS.md](USERS.md): the sessions with people outside the team.
-- [docs/](docs/README.md): the problem and the survey, the design, the decisions, the limits, and the code.
+- [docs/research/survey.md](docs/research/survey.md): every survey question and answer, with the anonymous responses.
+- [docs/reasoning/principles.md](docs/reasoning/principles.md): the boundaries Sesh keeps, and why each exists.
+- [docs/](docs/README.md): everything else, from the problem to the design, the decisions, the limits, and the code.
 
 ## Team
 
